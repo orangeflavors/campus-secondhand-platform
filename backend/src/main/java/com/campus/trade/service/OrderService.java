@@ -146,6 +146,10 @@ public class OrderService {
         }
 
         LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expireAt = order.getExpireAt();
+        if (expireAt != null && !expireAt.isAfter(now)) {
+            throw BizException.conflict("该请求已超时，无法接受");
+        }
         order.setStatus(TradeConst.ORDER_DELIVERING);
         order.setAcceptedAt(now);
         orderMapper.update(order);
@@ -158,13 +162,17 @@ public class OrderService {
         handover.setUpdatedBy(sellerId);
         handoverMapper.insert(handover);
 
-        // 同商品其他待确认请求 → 已取消（未中选）并通知（ST-O04a / BR-19）
-        for (TradeOrder other : orderMapper.findOtherPending(item.getId(), orderId)) {
+        // 用锁定读取得商品加锁前已提交的请求，避免沿用事务开始时的快照。
+        for (TradeOrder other : orderMapper.findOtherPendingForUpdate(item.getId(), orderId)) {
             other.setStatus(TradeConst.ORDER_CANCELLED);
             other.setCancelType(TradeConst.CANCEL_NOT_SELECTED);
             other.setCancelReason("卖家已接受其他买家的请求，本请求未中选");
             other.setClosedAt(now);
-            orderMapper.update(other);
+            if (orderMapper.update(other) == 0) {
+                continue;
+            }
+            auditService.log("ORDER_NOT_SELECTED", "ORDER", other.getId(), other.getCancelReason(),
+                    TradeConst.ORDER_PENDING_SELLER, TradeConst.ORDER_CANCELLED);
             notificationService.send(other.getBuyerId(), TradeConst.NOTIFY_ORDER, "待确认请求未中选",
                     "你申请的商品《" + item.getTitle() + "》已被其他买家抢先达成交易，本次请求未中选。",
                     "ORDER", other.getId());
