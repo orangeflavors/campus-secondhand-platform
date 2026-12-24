@@ -8,6 +8,7 @@ import com.campus.trade.security.SecurityUtils;
 import com.campus.trade.security.UserPrincipal;
 import com.campus.trade.service.ReportService;
 import com.campus.trade.vo.ReportVO;
+import com.campus.trade.vo.MyDispositionVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -39,6 +40,16 @@ public class ReportController {
                                                   @RequestParam(required = false) Integer size) {
         SecurityUtils.requireVerified();
         return ApiResponse.ok(reportService.mine(SecurityUtils.currentId(), page, size));
+    }
+
+    /**
+     * 当前用户作为被处置方的处置与申诉记录（不含举报人身份与举报原文）。
+     */
+    @GetMapping("/against-me")
+    public ApiResponse<PageResult<MyDispositionVO>> againstMe(@RequestParam(required = false) Integer page,
+                                                              @RequestParam(required = false) Integer size) {
+        SecurityUtils.requireVerified();
+        return ApiResponse.ok(reportService.againstMe(SecurityUtils.currentId(), page, size));
     }
 
     @GetMapping("/{id}")

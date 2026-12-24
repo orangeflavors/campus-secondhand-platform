@@ -41,6 +41,10 @@
           <el-icon><Flag /></el-icon>
           <span>我的举报</span>
         </el-menu-item>
+        <el-menu-item index="/me/appeals">
+          <el-icon><ChatLineSquare /></el-icon>
+          <span>我的申诉</span>
+        </el-menu-item>
         <el-menu-item index="/me/notifications">
           <el-icon><Bell /></el-icon>
           <span>通知中心</span>

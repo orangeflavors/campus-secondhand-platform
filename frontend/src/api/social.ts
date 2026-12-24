@@ -6,6 +6,7 @@ import type {
   MessageVO,
   NotificationVO,
   PageResult,
+  MyDispositionVO,
   ReportVO
 } from '@/types'
 
@@ -28,6 +29,8 @@ export const reportApi = {
   create: (data: CreateReportPayload) => post<ReportVO>('/reports', data),
   mine: (params: { page?: number; size?: number }) =>
     get<PageResult<ReportVO>>('/reports/mine', params),
+  againstMe: (params: { page?: number; size?: number }) =>
+    get<PageResult<MyDispositionVO>>('/reports/against-me', params),
   detail: (id: number) => get<ReportVO>(`/reports/${id}`),
   appeal: (id: number, reason: string) => post<ReportVO>(`/reports/${id}/appeal`, { reason })
 }

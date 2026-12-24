@@ -170,6 +170,8 @@ function targetOf(notice: NotificationVO): string | null {
       return notice.relatedId ? `/items/${notice.relatedId}` : null
     case 'REPORT':
       return '/me/reports'
+    case 'APPEAL':
+      return notice.relatedId ? `/me/appeals?report=${notice.relatedId}` : '/me/appeals'
     case 'CONVERSATION':
       return notice.relatedId ? `/messages?conversation=${notice.relatedId}` : null
     default:

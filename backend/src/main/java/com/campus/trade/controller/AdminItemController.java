@@ -50,6 +50,6 @@ public class AdminItemController {
                                              @Valid @RequestBody AdminDtos.TakedownRequest request) {
         SecurityUtils.requireAdmin();
         return ApiResponse.ok(itemService.takedown(id, request.reason(), request.ruleBasis(),
-                SecurityUtils.currentId()));
+                SecurityUtils.currentId(), null));
     }
 }

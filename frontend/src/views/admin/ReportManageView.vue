@@ -211,6 +211,15 @@
         <section v-if="selected.appealReason" class="drawer-section">
           <h4 class="section-heading">申诉理由</h4>
           <p class="description-text appeal-text">{{ selected.appealReason }}</p>
+          <div v-if="selected.appealOutcome" class="appeal-review">
+            <p>
+              <strong>复核结果：</strong>{{ selected.appealOutcomeText || selected.appealOutcome }}
+            </p>
+            <p v-if="selected.appealReviewReason">复核说明：{{ selected.appealReviewReason }}</p>
+            <p v-if="selected.appealResolvedAt">
+              复核时间：{{ formatDateTime(selected.appealResolvedAt) }}
+            </p>
+          </div>
         </section>
       </div>
 
@@ -1064,6 +1073,20 @@ onMounted(() => {
 .appeal-label {
   font-size: 12px;
   color: var(--ink-500);
+}
+
+.appeal-review {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 13px;
+  line-height: 1.8;
+  color: var(--ink-700);
+  word-break: break-word;
+}
+
+.appeal-review p {
+  margin: 0;
 }
 
 .appeal-box p {

@@ -48,6 +48,7 @@ export type ReportStatus =
   | 'PENDING_APPEAL'
   | 'CLOSED'
 export type ReportTargetType = 'ITEM' | 'USER' | 'MESSAGE'
+export type AppealOutcome = 'MAINTAINED' | 'REVOKED' | 'CLOSED'
 export type ModerationActionType = 'TAKEDOWN' | 'WARN' | 'LIMIT' | 'BAN' | 'UNBAN'
 export type NotificationType = 'ITEM' | 'ORDER' | 'REPORT' | 'REVIEW' | 'ACCOUNT' | 'SYSTEM'
 
@@ -341,6 +342,11 @@ export interface ReportVO {
   ruleBasis?: string | null
   actionSummary?: string | null
   appealReason?: string | null
+  appealAt?: string | null
+  appealResolvedAt?: string | null
+  appealOutcome?: AppealOutcome | null
+  appealOutcomeText?: string | null
+  appealReviewReason?: string | null
   handlerName?: string | null
   reporterNickname?: string | null
   createdAt: string
@@ -352,6 +358,30 @@ export interface CreateReportPayload {
   targetId: number
   category: string
   description: string
+}
+
+/** 被处置方可见的处置与申诉记录（不包含举报人信息与举报原文）。 */
+export interface MyDispositionVO {
+  id: number
+  reportNo: string
+  targetType: 'ITEM' | 'USER'
+  targetTypeText: string
+  targetSummary?: string | null
+  category: string
+  categoryText: string
+  status: ReportStatus
+  statusText: string
+  handlingResult?: string | null
+  ruleBasis?: string | null
+  actionSummary?: string | null
+  handledAt?: string | null
+  appealEligible: boolean
+  appealReason?: string | null
+  appealAt?: string | null
+  appealOutcome?: AppealOutcome | null
+  appealOutcomeText?: string | null
+  appealReviewReason?: string | null
+  appealResolvedAt?: string | null
 }
 
 export interface NotificationVO {
@@ -415,6 +445,9 @@ export interface ModerationActionVO {
   operatorName: string
   effectiveFrom: string
   effectiveTo?: string | null
+  reversedAt?: string | null
+  reversedBy?: number | null
+  reversalReason?: string | null
   createdAt: string
 }
 

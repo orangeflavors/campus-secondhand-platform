@@ -3,6 +3,7 @@ package com.campus.trade.service;
 import com.campus.trade.common.PageResult;
 import com.campus.trade.common.PageUtils;
 import com.campus.trade.common.TradeConst;
+import com.campus.trade.common.TextUtils;
 import com.campus.trade.entity.Notification;
 import com.campus.trade.mapper.NotificationMapper;
 import com.campus.trade.vo.NotificationVO;
@@ -44,8 +45,9 @@ public class NotificationService {
         Notification notification = new Notification();
         notification.setUserId(userId);
         notification.setType(type);
-        notification.setTitle(title);
-        notification.setContent(content);
+        // 标题/正文列有长度上限；申诉复核说明等动态文本较长时，截断而不是让整条通知写入失败。
+        notification.setTitle(TextUtils.trimTo(title, 100));
+        notification.setContent(TextUtils.trimTo(content, 500));
         notification.setRelatedType(relatedType);
         notification.setRelatedId(relatedId);
         notification.setReadFlag(0);

@@ -34,7 +34,7 @@
 | 线下交付与双确认 | FR-021 ～ FR-024 | 交付时间/区域/备注、变更留痕、双方分别确认、争议转人工 |
 | 交易评价 | FR-025 | 已完成订单、每方一次、7 天窗口、唯一约束 |
 | 举报 | FR-026、FR-027 | 商品/用户/消息，保存对象快照，举报人可查结果 |
-| 举报处理与账户处置 | FR-028、FR-029 | 领取、成立/不成立/待补充、申诉复核、警告/限权/封禁/解封 |
+| 举报处理与账户处置 | FR-028、FR-029 | 领取、成立/不成立/待补充、警告/限权/封禁/解封；用户侧「我的申诉」查看处置并提交一次申诉，管理端复核维持/撤销 |
 | 运营统计 | FR-030 | 发布量、成交量、成交率、评价、举报、处置、分类分布与趋势 |
 | 审计日志 | FR-031 | 关键操作追加式记录操作者、时间、对象、理由与前后值 |
 | 站内通知 | FR-032、FR-033 | 业务事务提交后投递；失败记录 `FAILED` 不回滚核心业务 |
@@ -82,7 +82,8 @@ campus-secondhand-platform/
    ├─ init-db.ps1                # 初始化数据库
    ├─ start-backend.ps1          # 构建并启动后端
    ├─ start-frontend.ps1         # 安装依赖并启动前端
-   └─ smoke-test.mjs             # 52 项接口冒烟测试
+   ├─ smoke-test.mjs             # 52 项接口冒烟测试
+   └─ appeal-test.mjs            # 16 项用户侧申诉闭环接口测试
 ```
 
 ---
@@ -112,6 +113,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\init-db.ps1 -Password 你的M
 mysql -u root -p --default-character-set=utf8mb4 < database/schema.sql
 mysql -u root -p --default-character-set=utf8mb4 < database/seed.sql
 ```
+
+> 已有数据库保留数据升级到本次申诉闭环版本时，先备份再执行一次性迁移脚本（新库直接执行上面的 `schema.sql` 即可，无需再执行迁移）：
+>
+> ```powershell
+> mysql -u root -p --default-character-set=utf8mb4 campus_secondhand < .\database\migrations\20261224_appeal_closure.sql
+> ```
 
 ### 3. 启动后端（端口 8080）
 
@@ -184,6 +191,14 @@ node .\scripts\concurrency-test.mjs
 ```
 
 模拟 10 个已认证买家对同一商品各创建 1 条待确认请求，第 11 条被上限拦截，随后卖家并发执行 10 次「接受」，验证：恰好 1 条进入待线下交付、商品锁定、其余 9 条自动取消（未中选）。本机实测 9/9 断言通过。
+
+用户侧申诉闭环测试（会创建独立测试用户、商品、举报与处置，请连接隔离测试库）：
+
+```powershell
+node .\scripts\appeal-test.mjs
+```
+
+覆盖 16 项断言：被处置方处置列表与字段脱敏、无关用户不可见、处置通知跳转、申诉一次性限制、复核参数校验、撤销限权并恢复账户状态、维持原结论、不误解除其他生效限权、商品违规下架撤销后转已下架并可重新提交审核、结果通知与举报人视图、分页。本机实测 16/16 通过。
 
 > 以上测试会写入业务数据，执行完成后建议重新导入 `database/seed.sql` 恢复演示数据。
 
@@ -260,7 +275,7 @@ npm run build        # Vite 生产构建，2347 个模块
 3. 图片保存在本地 `backend/uploads`，未接入对象存储；生产环境需补充文件校验、限流与备份。
 4. 通知失败仅记录状态，未实现定时重试与死信队列（BR-17 待技术复核）。
 5. 待确认请求 24 小时超时、评价 7 天窗口、单商品 10 条上限均为 SRS 候选值，已做成可配置参数。
-6. 申诉流程后端已支持，前端暂仅在管理端提供申诉复核入口；用户侧申诉可通过接口 `POST /api/reports/{id}/appeal` 调用。
+6. 用户侧申诉闭环已支持：被处置方可在「我的申诉」查看已成立处置并提交一次申诉，管理端复核后向其发送结果通知；申诉时限、复核职责分离等制度参数仍待确认（SRS Q-06）。撤销商品违规下架后商品转为已下架，需卖家重新提交审核；关联争议订单仍由管理员继续处理。
 7. 统计默认按天聚合，超长区间未做预聚合优化，适用于课程规模数据。
 
 ---
@@ -276,3 +291,4 @@ npm run build        # Vite 生产构建，2347 个模块
 - 演示数据：`database/seed.sql`
 - 接口冒烟测试：`scripts/smoke-test.mjs`
 - 并发一致性测试：`scripts/concurrency-test.mjs`
+- 用户侧申诉闭环测试：`scripts/appeal-test.mjs`

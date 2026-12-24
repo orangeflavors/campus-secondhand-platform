@@ -111,6 +111,12 @@ const router = createRouter({
               meta: { requiresVerified: true, title: '我的举报' }
             },
             {
+              path: 'appeals',
+              name: 'me-appeals',
+              component: () => import('@/views/me/AppealsView.vue'),
+              meta: { requiresVerified: true, title: '我的申诉' }
+            },
+            {
               path: 'notifications',
               name: 'me-notifications',
               component: () => import('@/views/me/NotificationsView.vue'),

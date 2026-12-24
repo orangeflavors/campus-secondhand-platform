@@ -257,6 +257,9 @@ public class ItemService {
         if (!Set.of(TradeConst.ITEM_DRAFT, TradeConst.ITEM_REJECTED, TradeConst.ITEM_OFF_SHELF).contains(item.getStatus())) {
             throw BizException.conflict("当前商品状态不允许提交审核");
         }
+        if (orderMapper.findActiveByItem(itemId) != null) {
+            throw BizException.conflict("该商品存在未终结的订单，暂不能提交审核");
+        }
         validateComplete(item);
         itemMapper.updateStatus(itemId, TradeConst.ITEM_PENDING, null, null, null, null);
         auditService.log("ITEM_SUBMIT", "ITEM", itemId, "卖家提交审核", item.getStatus(), TradeConst.ITEM_PENDING);
@@ -313,7 +316,7 @@ public class ItemService {
     }
 
     @Transactional
-    public AdminItemVO takedown(Long itemId, String reason, String ruleBasis, Long adminId) {
+    public AdminItemVO takedown(Long itemId, String reason, String ruleBasis, Long adminId, Long relatedReportId) {
         Item item = requireItem(itemId);
         if (TradeConst.ITEM_VIOLATED.equals(item.getStatus())) {
             throw BizException.conflict("该商品已被违规下架");
@@ -325,7 +328,10 @@ public class ItemService {
         itemMapper.updateStatus(itemId, TradeConst.ITEM_VIOLATED, reason.trim(), adminId, LocalDateTime.now(), null);
         orderService.onItemTakedown(item, reason.trim(), adminId);
         notificationService.send(item.getSellerId(), TradeConst.NOTIFY_ITEM, "商品被违规下架",
-                "你的商品《" + item.getTitle() + "》因违规被管理员下架。理由：" + reason.trim(), "ITEM", itemId);
+                "你的商品《" + item.getTitle() + "》因违规被管理员下架。理由：" + reason.trim()
+                        + (relatedReportId == null ? "" : " 可在「我的申诉」中查看并申诉。"),
+                relatedReportId == null ? TradeConst.NOTIFY_ITEM : TradeConst.RELATED_APPEAL,
+                relatedReportId == null ? itemId : relatedReportId);
         auditService.log("ITEM_TAKEDOWN", "ITEM", itemId,
                 reason.trim() + (TextUtils.isBlank(ruleBasis) ? "" : "（依据：" + ruleBasis.trim() + "）"),
                 before, TradeConst.ITEM_VIOLATED);

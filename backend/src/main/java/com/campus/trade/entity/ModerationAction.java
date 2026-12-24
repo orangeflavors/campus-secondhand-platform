@@ -17,5 +17,8 @@ public class ModerationAction {
     private LocalDateTime effectiveFrom;
     private LocalDateTime effectiveTo;
     private Long relatedReportId;
+    private LocalDateTime reversedAt;
+    private Long reversedBy;
+    private String reversalReason;
     private LocalDateTime createdAt;
 }

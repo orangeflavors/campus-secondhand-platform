@@ -261,6 +261,9 @@
                     <el-tag size="small" :type="timelineType(action.actionType)" effect="light" round>
                       {{ action.actionTypeText || actionTypeLabels[action.actionType] }}
                     </el-tag>
+                    <el-tag v-if="action.reversedAt" size="small" type="info" effect="plain" round>
+                      已撤销
+                    </el-tag>
                     <span class="muted small">操作人：{{ action.operatorName || '—' }}</span>
                   </div>
                   <p class="action-reason">{{ action.reason }}</p>
@@ -273,6 +276,10 @@
                       · 到期：{{ formatDateTime(action.effectiveTo) }}
                     </template>
                     <template v-else>· 长期</template>
+                  </p>
+                  <p v-if="action.reversedAt" class="muted small action-line">
+                    撤销时间：{{ formatDateTime(action.reversedAt) }}
+                    <template v-if="action.reversalReason"> · 原因：{{ action.reversalReason }}</template>
                   </p>
                 </div>
               </el-timeline-item>
