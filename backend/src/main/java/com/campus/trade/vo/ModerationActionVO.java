@@ -17,5 +17,8 @@ public class ModerationActionVO {
     private String operatorName;
     private LocalDateTime effectiveFrom;
     private LocalDateTime effectiveTo;
+    private LocalDateTime reversedAt;
+    private Long reversedBy;
+    private String reversalReason;
     private LocalDateTime createdAt;
 }

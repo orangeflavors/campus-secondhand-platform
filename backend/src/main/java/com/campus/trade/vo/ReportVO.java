@@ -21,6 +21,11 @@ public class ReportVO {
     private String ruleBasis;
     private String actionSummary;
     private String appealReason;
+    private LocalDateTime appealAt;
+    private LocalDateTime appealResolvedAt;
+    private String appealOutcome;
+    private String appealOutcomeText;
+    private String appealReviewReason;
     private String handlerName;
     private String reporterNickname;
     private LocalDateTime createdAt;

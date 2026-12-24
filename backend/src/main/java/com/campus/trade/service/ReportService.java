@@ -9,12 +9,15 @@ import com.campus.trade.dto.AdminDtos;
 import com.campus.trade.dto.ReportDtos;
 import com.campus.trade.entity.Item;
 import com.campus.trade.entity.Message;
+import com.campus.trade.entity.ModerationAction;
 import com.campus.trade.entity.Report;
 import com.campus.trade.entity.User;
 import com.campus.trade.mapper.ItemMapper;
 import com.campus.trade.mapper.MessageMapper;
+import com.campus.trade.mapper.ModerationActionMapper;
 import com.campus.trade.mapper.ReportMapper;
 import com.campus.trade.mapper.UserMapper;
+import com.campus.trade.vo.MyDispositionVO;
 import com.campus.trade.vo.ReportVO;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -44,6 +47,7 @@ public class ReportService {
     private final UserMapper userMapper;
     private final ItemMapper itemMapper;
     private final MessageMapper messageMapper;
+    private final ModerationActionMapper moderationActionMapper;
     private final ItemService itemService;
     private final SanctionService sanctionService;
     private final NotificationService notificationService;
@@ -102,6 +106,18 @@ public class ReportService {
         return PageResult.of(records, reportMapper.countMine(reporterId), p, s);
     }
 
+    /**
+     * 被处置方查看平台对自己作出的处置和申诉进度。
+     * 仅返回“已成立、申诉中或已有申诉结果”的记录，避免把尚未成立或与本人无关的举报暴露出来。
+     */
+    public PageResult<MyDispositionVO> againstMe(Long userId, Integer page, Integer size) {
+        int p = PageUtils.page(page);
+        int s = PageUtils.size(size, 10);
+        List<Report> reports = reportMapper.listAgainstMe(userId, PageUtils.offset(p, s), s);
+        List<MyDispositionVO> records = reports.stream().map(this::toMyDispositionVO).toList();
+        return PageResult.of(records, reportMapper.countAgainstMe(userId), p, s);
+    }
+
     public ReportVO detail(Long reportId, Long viewerId, boolean admin) {
         Report report = requireReport(reportId);
         if (!admin && !report.getReporterId().equals(viewerId)) {
@@ -119,6 +135,9 @@ public class ReportService {
         if (!TradeConst.REPORT_UPHELD.equals(report.getStatus())) {
             throw BizException.conflict("当前举报状态不支持申诉");
         }
+        if (!TextUtils.isBlank(report.getAppealReason())) {
+            throw BizException.conflict("该处置已提交过申诉，不能重复申诉");
+        }
         boolean isTargetUser = TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())
                 && report.getTargetId().equals(userId);
         boolean isItemOwner = false;
@@ -131,6 +150,7 @@ public class ReportService {
         }
         report.setStatus(TradeConst.REPORT_PENDING_APPEAL);
         report.setAppealReason(reason.trim());
+        report.setAppealAt(LocalDateTime.now());
         reportMapper.update(report);
         auditService.log("REPORT_APPEAL", "REPORT", reportId, reason.trim(),
                 TradeConst.REPORT_UPHELD, TradeConst.REPORT_PENDING_APPEAL);
@@ -227,11 +247,26 @@ public class ReportService {
             throw BizException.conflict("当前举报状态不能关闭");
         }
         String before = report.getStatus();
+        LocalDateTime now = LocalDateTime.now();
         report.setStatus(TradeConst.REPORT_CLOSED);
         report.setHandlerId(adminId);
-        report.setHandledAt(LocalDateTime.now());
+        report.setHandledAt(now);
+        if (TradeConst.REPORT_PENDING_APPEAL.equals(before)) {
+            report.setAppealOutcome(TradeConst.APPEAL_OUTCOME_CLOSED);
+            report.setAppealResolvedAt(now);
+            report.setAppealResolvedBy(adminId);
+            report.setAppealReviewReason("管理员关闭申诉，原处理结论保持不变");
+        }
         reportMapper.update(report);
         auditService.log("REPORT_CLOSE", "REPORT", reportId, "管理员关闭举报", before, TradeConst.REPORT_CLOSED);
+        if (TradeConst.REPORT_PENDING_APPEAL.equals(before)) {
+            User sanctionedUser = findSanctionedUser(report);
+            if (sanctionedUser != null) {
+                notificationService.send(sanctionedUser.getId(), TradeConst.NOTIFY_ACCOUNT, "申诉已关闭",
+                        "你对举报（" + report.getReportNo() + "）的申诉已由管理员结案关闭，原处理结论保持不变。",
+                        TradeConst.RELATED_APPEAL, report.getId());
+            }
+        }
         return toVO(report, loadUsers(List.of(report)));
     }
 
@@ -246,30 +281,145 @@ public class ReportService {
         }
         String before = report.getStatus();
         boolean uphold = Boolean.TRUE.equals(request.uphold());
+        String reviewReason = request.reason().trim();
+        LocalDateTime now = LocalDateTime.now();
+        report.setAppealResolvedAt(now);
+        report.setAppealResolvedBy(adminId);
+        report.setHandledAt(now);
+        report.setAppealReviewReason(reviewReason);
         if (uphold) {
             report.setStatus(TradeConst.REPORT_UPHELD);
-            report.setHandlingResult("申诉复核：维持原处理结论。" + request.reason().trim());
+            report.setAppealOutcome(TradeConst.APPEAL_OUTCOME_MAINTAINED);
         } else {
             report.setStatus(TradeConst.REPORT_REJECTED);
-            report.setHandlingResult("申诉复核：撤销原处理结论。" + request.reason().trim());
-            if (TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
-                User target = userMapper.findById(report.getTargetId());
-                if (target != null && !TradeConst.ACCOUNT_NORMAL.equals(target.getAccountStatus())) {
-                    userMapper.updateAccountStatus(target.getId(), TradeConst.ACCOUNT_NORMAL, null, "申诉复核撤销处置");
-                }
-            }
+            report.setAppealOutcome(TradeConst.APPEAL_OUTCOME_REVOKED);
+            revokeSanction(report, adminId, reviewReason, now);
         }
         report.setHandlerId(adminId);
-        report.setHandledAt(LocalDateTime.now());
         reportMapper.update(report);
+
+        String outcomeText = TradeConst.appealOutcomeText(report.getAppealOutcome());
         notificationService.send(report.getReporterId(), TradeConst.NOTIFY_REPORT, "举报申诉复核结果",
-                "举报（" + report.getReportNo() + "）申诉复核完成：" + (uphold ? "维持原结论" : "撤销原结论"),
+                "举报（" + report.getReportNo() + "）申诉复核完成：" + outcomeText + "。复核说明：" + reviewReason,
                 "REPORT", reportId);
-        auditService.log("REPORT_APPEAL_RESOLVE", "REPORT", reportId, request.reason().trim(), before, report.getStatus());
+        User sanctionedUser = findSanctionedUser(report);
+        if (sanctionedUser != null) {
+            StringBuilder content = new StringBuilder("你对举报（").append(report.getReportNo()).append("）的申诉复核完成：")
+                    .append(outcomeText).append("。复核说明：").append(reviewReason).append("。");
+            if (!uphold) {
+                if (TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
+                    content.append("相关处置已撤销；如仍有其他生效处置，账户状态保持不变。");
+                } else if (TradeConst.REPORT_TARGET_ITEM.equals(report.getTargetType())) {
+                    content.append("商品已解除违规状态并转为已下架，可重新编辑后提交审核；如有关联订单仍在争议中，请等待管理员继续处理。");
+                }
+            }
+            notificationService.send(sanctionedUser.getId(), TradeConst.NOTIFY_ACCOUNT, "申诉复核结果",
+                    content.toString(), TradeConst.RELATED_APPEAL, reportId);
+        }
+        auditService.log("REPORT_APPEAL_RESOLVE", "REPORT", reportId, reviewReason, before, report.getStatus());
         return toVO(report, loadUsers(List.of(report)));
     }
 
     /* ------------------------------ 内部方法 ------------------------------ */
+
+    /**
+     * 撤销申诉对应的原处置。撤销结论本身通过举报、审计和通知留痕，
+     * 对实际生效的状态只做必要的、可解释的回退。
+     */
+    private void revokeSanction(Report report, Long adminId, String reviewReason, LocalDateTime now) {
+        if (TradeConst.REPORT_TARGET_ITEM.equals(report.getTargetType())) {
+            Item item = itemMapper.findByIdForUpdate(report.getTargetId());
+            if (item != null && TradeConst.ITEM_VIOLATED.equals(item.getStatus())) {
+                itemMapper.updateStatus(item.getId(), TradeConst.ITEM_OFF_SHELF, null, adminId, now, null);
+                auditService.log("ITEM_TAKEDOWN_REVOKED", "ITEM", item.getId(),
+                        "申诉复核撤销违规下架：" + reviewReason,
+                        TradeConst.ITEM_VIOLATED, TradeConst.ITEM_OFF_SHELF);
+            }
+            return;
+        }
+        if (!TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
+            return;
+        }
+
+        ModerationAction action = moderationActionMapper.findLatestByRelatedReportId(report.getId());
+        if (action == null) {
+            log.warn("申诉复核撤销用户处置时未找到对应处置记录 reportId={} userId={}",
+                    report.getId(), report.getTargetId());
+            return;
+        }
+        if (moderationActionMapper.markReversed(action.getId(), adminId, now, reviewReason) != 1) {
+            log.warn("处置记录已撤销或不存在 actionId={}", action.getId());
+            return;
+        }
+
+        User target = userMapper.findById(report.getTargetId());
+        if (target == null) {
+            return;
+        }
+        String expectedStatus = switch (action.getActionType()) {
+            case TradeConst.ACTION_LIMIT -> TradeConst.ACCOUNT_LIMITED;
+            case TradeConst.ACTION_BAN -> TradeConst.ACCOUNT_BANNED;
+            default -> null;
+        };
+        if (expectedStatus == null) {
+            // 警告不改变账户状态，只需要撤销处置记录本身。
+            auditService.log("USER_SANCTION_REVOKED", "USER", target.getId(),
+                    "申诉复核撤销警告：" + reviewReason, action.getActionType(), null);
+            return;
+        }
+
+        String beforeStatus = target.getAccountStatus();
+        String afterStatus = beforeStatus;
+        if (expectedStatus.equals(beforeStatus)) {
+            long otherActive = moderationActionMapper.countOtherActiveRestrictions(
+                    target.getId(), action.getId(), now);
+            if (otherActive == 0) {
+                userMapper.updateAccountStatus(target.getId(), TradeConst.ACCOUNT_NORMAL, null,
+                        TextUtils.trimTo("申诉复核撤销原处置：" + reviewReason, 255));
+                afterStatus = TradeConst.ACCOUNT_NORMAL;
+            }
+        }
+        auditService.log("USER_SANCTION_REVOKED", "USER", target.getId(), reviewReason, beforeStatus, afterStatus);
+    }
+
+    private User findSanctionedUser(Report report) {
+        if (TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
+            return userMapper.findById(report.getTargetId());
+        }
+        if (TradeConst.REPORT_TARGET_ITEM.equals(report.getTargetType())) {
+            Item item = itemMapper.findById(report.getTargetId());
+            return item == null ? null : userMapper.findById(item.getSellerId());
+        }
+        return null;
+    }
+
+    private MyDispositionVO toMyDispositionVO(Report report) {
+        MyDispositionVO vo = new MyDispositionVO();
+        vo.setId(report.getId());
+        vo.setReportNo(report.getReportNo());
+        vo.setTargetType(report.getTargetType());
+        vo.setTargetTypeText(TARGET_TEXT.getOrDefault(report.getTargetType(), report.getTargetType()));
+        vo.setTargetSummary(extractSummary(report.getSnapshot()));
+        vo.setCategory(report.getCategory());
+        vo.setCategoryText(CATEGORY_TEXT.getOrDefault(report.getCategory(), report.getCategory()));
+        vo.setStatus(report.getStatus());
+        vo.setStatusText(TradeConst.reportStatusText(report.getStatus()));
+        vo.setHandlingResult(report.getHandlingResult());
+        vo.setRuleBasis(report.getRuleBasis());
+        vo.setActionSummary(report.getActionSummary());
+        vo.setHandledAt(report.getHandledAt());
+        vo.setAppealReason(report.getAppealReason());
+        vo.setAppealAt(report.getAppealAt());
+        vo.setAppealOutcome(report.getAppealOutcome());
+        vo.setAppealOutcomeText(TradeConst.appealOutcomeText(report.getAppealOutcome()));
+        vo.setAppealReviewReason(report.getAppealReviewReason());
+        vo.setAppealResolvedAt(report.getAppealResolvedAt());
+        vo.setAppealEligible(TradeConst.REPORT_UPHELD.equals(report.getStatus())
+                && TextUtils.isBlank(report.getAppealReason())
+                && report.getAppealAt() == null
+                && report.getAppealOutcome() == null);
+        return vo;
+    }
 
     private String applyPunishment(Report report, Long adminId, AdminDtos.HandleReportRequest request) {
         String actionType = request.actionType();
@@ -284,7 +434,8 @@ public class ReportService {
             if (TradeConst.ITEM_VIOLATED.equals(item.getStatus())) {
                 return "商品已处于违规下架状态";
             }
-            itemService.takedown(item.getId(), "举报成立：" + request.reason().trim(), request.ruleBasis(), adminId);
+            itemService.takedown(item.getId(), "举报成立：" + request.reason().trim(), request.ruleBasis(),
+                    adminId, report.getId());
             return "违规下架商品《" + item.getTitle() + "》";
         }
         if (TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
@@ -424,6 +575,11 @@ public class ReportService {
         vo.setRuleBasis(report.getRuleBasis());
         vo.setActionSummary(report.getActionSummary());
         vo.setAppealReason(report.getAppealReason());
+        vo.setAppealAt(report.getAppealAt());
+        vo.setAppealResolvedAt(report.getAppealResolvedAt());
+        vo.setAppealOutcome(report.getAppealOutcome());
+        vo.setAppealOutcomeText(TradeConst.appealOutcomeText(report.getAppealOutcome()));
+        vo.setAppealReviewReason(report.getAppealReviewReason());
         vo.setCreatedAt(report.getCreatedAt());
         vo.setHandledAt(report.getHandledAt());
         User reporter = users.get(report.getReporterId());

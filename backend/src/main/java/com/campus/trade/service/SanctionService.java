@@ -97,8 +97,14 @@ public class SanctionService {
                     + (effectiveTo == null ? "" : "至 " + effectiveTo.toLocalDate()) + "。理由：" + reason.trim();
             default -> "你的账户限制已解除，可以正常使用平台功能。";
         };
+        if (relatedReportId != null) {
+            String hint = " 可在「我的申诉」中查看并申诉。";
+            notifyContent = TextUtils.trimTo(notifyContent, 500 - hint.length()) + hint;
+        }
         notificationService.send(userId, TradeConst.NOTIFY_ACCOUNT, "账户处置通知：" + actionLabel,
-                notifyContent, null, action.getId());
+                notifyContent,
+                relatedReportId == null ? null : TradeConst.RELATED_APPEAL,
+                relatedReportId == null ? action.getId() : relatedReportId);
         auditService.log("USER_" + actionType, "USER", userId,
                 reason.trim() + (TextUtils.isBlank(ruleBasis) ? "" : "（依据：" + ruleBasis.trim() + "）"),
                 before, newStatus);

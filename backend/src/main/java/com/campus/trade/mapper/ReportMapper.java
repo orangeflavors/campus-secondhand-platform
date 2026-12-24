@@ -31,6 +31,12 @@ public interface ReportMapper {
 
     long countAdmin(@Param("status") String status);
 
+    List<Report> listAgainstMe(@Param("userId") Long userId,
+                               @Param("offset") int offset,
+                               @Param("size") int size);
+
+    long countAgainstMe(@Param("userId") Long userId);
+
     long countCreatedBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     List<Map<String, Object>> countByStatusBetween(@Param("from") LocalDateTime from,

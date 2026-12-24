@@ -84,6 +84,10 @@ public final class TradeConst {
     public static final String REPORT_PENDING_APPEAL = "PENDING_APPEAL";
     public static final String REPORT_CLOSED = "CLOSED";
 
+    public static final String APPEAL_OUTCOME_MAINTAINED = "MAINTAINED";
+    public static final String APPEAL_OUTCOME_REVOKED = "REVOKED";
+    public static final String APPEAL_OUTCOME_CLOSED = "CLOSED";
+
     public static final Set<String> REPORT_CATEGORIES =
             Set.of("PROHIBITED", "FAKE", "FRAUD", "ABUSE", "SPAM", "OTHER");
 
@@ -102,6 +106,9 @@ public final class TradeConst {
     public static final String NOTIFY_REVIEW = "REVIEW";
     public static final String NOTIFY_ACCOUNT = "ACCOUNT";
     public static final String NOTIFY_SYSTEM = "SYSTEM";
+
+    /** 通知关联类型：被处置方查看自己的处置与申诉。related_id 为举报 ID。 */
+    public static final String RELATED_APPEAL = "APPEAL";
 
     public static final String NOTIFY_SENT = "SENT";
     public static final String NOTIFY_FAILED = "FAILED";
@@ -159,6 +166,18 @@ public final class TradeConst {
             case REPORT_PENDING_APPEAL -> "申诉中";
             case REPORT_CLOSED -> "已关闭";
             default -> status;
+        };
+    }
+
+    public static String appealOutcomeText(String outcome) {
+        if (outcome == null) {
+            return null;
+        }
+        return switch (outcome) {
+            case APPEAL_OUTCOME_MAINTAINED -> "维持原处理结论";
+            case APPEAL_OUTCOME_REVOKED -> "撤销原处理结论";
+            case APPEAL_OUTCOME_CLOSED -> "申诉已关闭";
+            default -> outcome;
         };
     }
 

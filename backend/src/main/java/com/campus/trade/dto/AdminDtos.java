@@ -3,6 +3,7 @@ package com.campus.trade.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -67,6 +68,7 @@ public final class AdminDtos {
     }
 
     public record ResolveAppealRequest(
+            @NotNull(message = "请选择复核结果")
             Boolean uphold,
 
             @NotBlank(message = "请填写复核理由")

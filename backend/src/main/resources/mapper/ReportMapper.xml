@@ -5,7 +5,8 @@
 
     <sql id="reportColumns">
         id, report_no, reporter_id, target_type, target_id, category, description, snapshot, status,
-        handler_id, handling_result, rule_basis, action_summary, appeal_reason, claimed_at,
+        handler_id, handling_result, rule_basis, action_summary, appeal_reason, appeal_at,
+        appeal_resolved_at, appeal_resolved_by, appeal_outcome, appeal_review_reason, claimed_at,
         handled_at, created_at, updated_at, version
     </sql>
 
@@ -31,6 +32,11 @@
             <if test="ruleBasis != null">rule_basis = #{ruleBasis},</if>
             <if test="actionSummary != null">action_summary = #{actionSummary},</if>
             <if test="appealReason != null">appeal_reason = #{appealReason},</if>
+            <if test="appealAt != null">appeal_at = #{appealAt},</if>
+            <if test="appealResolvedAt != null">appeal_resolved_at = #{appealResolvedAt},</if>
+            <if test="appealResolvedBy != null">appeal_resolved_by = #{appealResolvedBy},</if>
+            <if test="appealOutcome != null">appeal_outcome = #{appealOutcome},</if>
+            <if test="appealReviewReason != null">appeal_review_reason = #{appealReviewReason},</if>
             <if test="claimedAt != null">claimed_at = #{claimedAt},</if>
             <if test="handledAt != null">handled_at = #{handledAt},</if>
             version = version + 1,
@@ -70,6 +76,36 @@
                 AND status = #{status}
             </if>
         </where>
+    </select>
+
+    <!-- 被处置方视角：只返回已成立或进入/完成申诉的记录，不返回举报人信息与举报说明。 -->
+    <sql id="againstMeWhere">
+        FROM report r
+        LEFT JOIN item i ON r.target_type = 'ITEM' AND i.id = r.target_id
+        WHERE (
+            (r.target_type = 'USER' AND r.target_id = #{userId})
+            OR (r.target_type = 'ITEM' AND i.seller_id = #{userId})
+        )
+          AND (
+            r.status IN ('UPHELD', 'PENDING_APPEAL')
+            OR r.appeal_outcome IS NOT NULL
+          )
+    </sql>
+
+    <select id="listAgainstMe" resultType="com.campus.trade.entity.Report">
+        SELECT r.id, r.report_no, r.reporter_id, r.target_type, r.target_id, r.category, r.description,
+               r.snapshot, r.status, r.handler_id, r.handling_result, r.rule_basis, r.action_summary,
+               r.appeal_reason, r.appeal_at, r.appeal_resolved_at, r.appeal_resolved_by,
+               r.appeal_outcome, r.appeal_review_reason, r.claimed_at, r.handled_at, r.created_at,
+               r.updated_at, r.version
+        <include refid="againstMeWhere"/>
+        ORDER BY COALESCE(r.appeal_resolved_at, r.handled_at) DESC, r.id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countAgainstMe" resultType="long">
+        SELECT COUNT(*)
+        <include refid="againstMeWhere"/>
     </select>
 
     <select id="countCreatedBetween" resultType="long">

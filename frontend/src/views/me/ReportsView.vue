@@ -149,6 +149,15 @@
             <p>{{ detailReport.appealReason }}</p>
           </section>
 
+          <section v-if="detailReport.appealOutcome" class="detail-section">
+            <h4>申诉复核结果</h4>
+            <p>
+              <strong>{{ detailReport.appealOutcomeText || detailReport.appealOutcome }}</strong>
+            </p>
+            <p v-if="detailReport.appealReviewReason">复核说明：{{ detailReport.appealReviewReason }}</p>
+            <p v-if="detailReport.appealResolvedAt">复核时间：{{ formatDateTime(detailReport.appealResolvedAt) }}</p>
+          </section>
+
           <p v-if="!detailReport.handlingResult && !detailReport.ruleBasis" class="detail-note">
             平台尚未给出处理结论，请耐心等待或留意通知中心的处理通知。
           </p>
