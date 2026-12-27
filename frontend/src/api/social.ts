@@ -1,6 +1,7 @@
 import { del, get, post, put } from '@/utils/request'
 import type {
   ConversationVO,
+  CreateConversationPayload,
   CreateReportPayload,
   FavoriteStateVO,
   MessageVO,
@@ -17,7 +18,12 @@ export const favoriteApi = {
 }
 
 export const conversationApi = {
-  create: (itemId: number) => post<ConversationVO>('/conversations', { itemId }),
+  /** 通用创建入口：itemId 与 demandId 二选一 */
+  create: (data: CreateConversationPayload) => post<ConversationVO>('/conversations', data),
+  /** 咨询商品卖家 */
+  createForItem: (itemId: number) => post<ConversationVO>('/conversations', { itemId }),
+  /** 咨询求购人 */
+  createForDemand: (demandId: number) => post<ConversationVO>('/conversations', { demandId }),
   list: () => get<ConversationVO[]>('/conversations'),
   detail: (id: number) => get<ConversationVO>(`/conversations/${id}`),
   messages: (id: number, afterId?: number) =>

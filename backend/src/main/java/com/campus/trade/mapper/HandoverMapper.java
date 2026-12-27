@@ -6,6 +6,7 @@ import com.campus.trade.vo.HandoverLogVO;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
@@ -19,6 +20,10 @@ public interface HandoverMapper {
     int insert(HandoverRecord record);
 
     int update(HandoverRecord record);
+
+    int confirmBuyer(@Param("orderId") Long orderId, @Param("confirmedAt") LocalDateTime confirmedAt);
+
+    int confirmSeller(@Param("orderId") Long orderId, @Param("confirmedAt") LocalDateTime confirmedAt);
 
     int insertLog(HandoverLog log);
 

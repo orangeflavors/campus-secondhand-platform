@@ -8,6 +8,7 @@ import com.campus.trade.mapper.ModerationActionMapper;
 import com.campus.trade.mapper.OrderMapper;
 import com.campus.trade.mapper.ReportMapper;
 import com.campus.trade.mapper.ReviewMapper;
+import com.campus.trade.mapper.WantedMapper;
 import com.campus.trade.vo.StatsVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -35,6 +36,7 @@ public class StatsService {
     private final ReviewMapper reviewMapper;
     private final ReportMapper reportMapper;
     private final ModerationActionMapper moderationActionMapper;
+    private final WantedMapper wantedMapper;
 
     public StatsVO build(LocalDate from, LocalDate to) {
         LocalDate today = LocalDate.now();
@@ -64,6 +66,19 @@ public class StatsService {
         }
         items.setByCategory(byCategory);
         vo.setItems(items);
+
+        StatsVO.WantStats wants = new StatsVO.WantStats();
+        wants.setPublished(wantedMapper.countCreatedBetween(fromTime, toTime));
+        wants.setOpen(wantedMapper.countByStatus(TradeConst.WANT_OPEN));
+        wants.setInProgress(wantedMapper.countByStatus(TradeConst.WANT_IN_PROGRESS));
+        wants.setFulfilled(wantedMapper.countByStatus(TradeConst.WANT_FULFILLED));
+        wants.setPendingAudit(wantedMapper.countByStatus(TradeConst.WANT_PENDING));
+        long proposals = orderMapper.countDemandCreatedBetween(fromTime, toTime);
+        long demandCompleted = orderMapper.countDemandCompletedBetween(fromTime, toTime);
+        wants.setProposals(proposals);
+        wants.setCompletionRate(proposals == 0 ? 0
+                : Math.round(demandCompleted * 1000.0 / proposals) / 10.0);
+        vo.setWants(wants);
 
         StatsVO.OrderStats orders = new StatsVO.OrderStats();
         long total = orderMapper.countCreatedBetween(fromTime, toTime);

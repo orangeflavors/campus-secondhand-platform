@@ -49,8 +49,28 @@ public final class TradeConst {
     public static final String ITEM_OFF_SHELF = "OFF_SHELF";
     public static final String ITEM_VIOLATED = "VIOLATED";
 
+    /* ------------------------------ 求购需求状态 ------------------------------ */
+    public static final String WANT_DRAFT = "DRAFT";
+    public static final String WANT_PENDING = "PENDING";
+    public static final String WANT_REJECTED = "REJECTED";
+    public static final String WANT_OPEN = "OPEN";
+    public static final String WANT_IN_PROGRESS = "IN_PROGRESS";
+    public static final String WANT_FULFILLED = "FULFILLED";
+    public static final String WANT_OFF_SHELF = "OFF_SHELF";
+    public static final String WANT_VIOLATED = "VIOLATED";
+
+    /** 已公开、可被检索和接受报价的求购状态。 */
+    public static final Set<String> WANT_PUBLIC_STATUSES = Set.of(
+            WANT_OPEN, WANT_IN_PROGRESS, WANT_FULFILLED, WANT_OFF_SHELF, WANT_VIOLATED);
+
+    /* ------------------------------ 订单来源 ------------------------------ */
+    public static final String ORDER_SOURCE_ITEM = "ITEM";
+    public static final String ORDER_SOURCE_DEMAND = "DEMAND";
+    public static final Set<String> ORDER_SOURCES = Set.of(ORDER_SOURCE_ITEM, ORDER_SOURCE_DEMAND);
+
     /* ------------------------------ 订单状态 ------------------------------ */
     public static final String ORDER_PENDING_SELLER = "PENDING_SELLER";
+    public static final String ORDER_PENDING_BUYER = "PENDING_BUYER";
     public static final String ORDER_DELIVERING = "DELIVERING";
     public static final String ORDER_BUYER_CONFIRMED = "BUYER_CONFIRMED";
     public static final String ORDER_SELLER_CONFIRMED = "SELLER_CONFIRMED";
@@ -65,16 +85,23 @@ public final class TradeConst {
 
     /* ------------------------------ 取消类型 ------------------------------ */
     public static final String CANCEL_BUYER = "BUYER_CANCEL";
+    public static final String CANCEL_SELLER = "SELLER_CANCEL";
     public static final String CANCEL_SELLER_REJECT = "SELLER_REJECT";
+    public static final String CANCEL_BUYER_REJECT = "BUYER_REJECT";
+    public static final String CANCEL_SELLER_WITHDRAW = "SELLER_WITHDRAW";
     public static final String CANCEL_TIMEOUT = "TIMEOUT";
     public static final String CANCEL_NOT_SELECTED = "NOT_SELECTED";
+    public static final String CANCEL_DEMAND_CLOSED = "DEMAND_CLOSED";
     public static final String CANCEL_ADMIN_CLOSE = "ADMIN_CLOSE";
 
     /* ------------------------------ 举报 ------------------------------ */
     public static final String REPORT_TARGET_ITEM = "ITEM";
+    public static final String REPORT_TARGET_DEMAND = "DEMAND";
+    public static final String REPORT_TARGET_ORDER = "ORDER";
     public static final String REPORT_TARGET_USER = "USER";
     public static final String REPORT_TARGET_MESSAGE = "MESSAGE";
-    public static final Set<String> REPORT_TARGETS = Set.of(REPORT_TARGET_ITEM, REPORT_TARGET_USER, REPORT_TARGET_MESSAGE);
+    public static final Set<String> REPORT_TARGETS = Set.of(REPORT_TARGET_ITEM, REPORT_TARGET_DEMAND,
+            REPORT_TARGET_ORDER, REPORT_TARGET_USER, REPORT_TARGET_MESSAGE);
 
     public static final String REPORT_SUBMITTED = "SUBMITTED";
     public static final String REPORT_PROCESSING = "PROCESSING";
@@ -101,6 +128,7 @@ public final class TradeConst {
 
     /* ------------------------------ 通知 ------------------------------ */
     public static final String NOTIFY_ITEM = "ITEM";
+    public static final String NOTIFY_WANT = "WANT";
     public static final String NOTIFY_ORDER = "ORDER";
     public static final String NOTIFY_REPORT = "REPORT";
     public static final String NOTIFY_REVIEW = "REVIEW";
@@ -128,9 +156,24 @@ public final class TradeConst {
         };
     }
 
+    public static String wantStatusText(String status) {
+        return switch (status) {
+            case WANT_DRAFT -> "草稿";
+            case WANT_PENDING -> "待审核";
+            case WANT_REJECTED -> "审核驳回";
+            case WANT_OPEN -> "求购中";
+            case WANT_IN_PROGRESS -> "交易中";
+            case WANT_FULFILLED -> "已满足";
+            case WANT_OFF_SHELF -> "已下架";
+            case WANT_VIOLATED -> "违规下架";
+            default -> status;
+        };
+    }
+
     public static String orderStatusText(String status) {
         return switch (status) {
             case ORDER_PENDING_SELLER -> "待卖家确认";
+            case ORDER_PENDING_BUYER -> "待买家确认";
             case ORDER_DELIVERING -> "待线下交付";
             case ORDER_BUYER_CONFIRMED -> "买家已确认";
             case ORDER_SELLER_CONFIRMED -> "卖家已确认";
@@ -148,9 +191,13 @@ public final class TradeConst {
         }
         return switch (cancelType) {
             case CANCEL_BUYER -> "买家取消";
+            case CANCEL_SELLER -> "卖家取消";
             case CANCEL_SELLER_REJECT -> "卖家拒绝";
+            case CANCEL_BUYER_REJECT -> "买家拒绝";
+            case CANCEL_SELLER_WITHDRAW -> "卖家撤回";
             case CANCEL_TIMEOUT -> "超时未确认";
             case CANCEL_NOT_SELECTED -> "未中选";
+            case CANCEL_DEMAND_CLOSED -> "求购需求已关闭";
             case CANCEL_ADMIN_CLOSE -> "管理员关闭";
             default -> cancelType;
         };

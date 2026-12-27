@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.trade.mapper.WantedImageMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO wanted_image (wanted_id, url, sort_no) VALUES
+        <foreach collection="images" item="img" separator=",">
+            (#{img.wantedId}, #{img.url}, #{img.sortNo})
+        </foreach>
+    </insert>
+
+    <delete id="deleteByWantedId">
+        DELETE FROM wanted_image WHERE wanted_id = #{wantedId}
+    </delete>
+
+    <select id="findByWantedId" resultType="com.campus.trade.entity.WantedImage">
+        SELECT id, wanted_id, url, sort_no, created_at
+        FROM wanted_image
+        WHERE wanted_id = #{wantedId}
+        ORDER BY sort_no, id
+    </select>
+
+    <select id="findByWantedIds" resultType="com.campus.trade.entity.WantedImage">
+        SELECT id, wanted_id, url, sort_no, created_at
+        FROM wanted_image
+        WHERE wanted_id IN
+        <foreach collection="wantedIds" item="wantedId" open="(" separator="," close=")">#{wantedId}</foreach>
+        ORDER BY wanted_id, sort_no, id
+    </select>
+
+</mapper>

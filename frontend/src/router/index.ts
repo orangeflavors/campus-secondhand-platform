@@ -46,6 +46,30 @@ const router = createRouter({
           meta: { requiresVerified: true, title: '商品详情' }
         },
         {
+          path: 'wants',
+          name: 'wants',
+          component: () => import('@/views/WantsView.vue'),
+          meta: { requiresVerified: true, title: '求购广场' }
+        },
+        {
+          path: 'wants/publish',
+          name: 'want-publish',
+          component: () => import('@/views/WantPublishView.vue'),
+          meta: { requiresVerified: true, title: '发布求购' }
+        },
+        {
+          path: 'wants/:id/edit',
+          name: 'want-edit',
+          component: () => import('@/views/WantPublishView.vue'),
+          meta: { requiresVerified: true, title: '编辑求购' }
+        },
+        {
+          path: 'wants/:id',
+          name: 'want-detail',
+          component: () => import('@/views/WantDetailView.vue'),
+          meta: { requiresVerified: true, title: '求购详情' }
+        },
+        {
           path: 'publish',
           name: 'publish',
           component: () => import('@/views/PublishView.vue'),
@@ -85,6 +109,12 @@ const router = createRouter({
               name: 'me-items',
               component: () => import('@/views/me/MyItemsView.vue'),
               meta: { requiresVerified: true, title: '我的商品' }
+            },
+            {
+              path: 'wants',
+              name: 'me-wants',
+              component: () => import('@/views/me/MyWantsView.vue'),
+              meta: { requiresVerified: true, title: '我的求购' }
             },
             {
               path: 'favorites',
@@ -143,6 +173,12 @@ const router = createRouter({
           name: 'admin-items',
           component: () => import('@/views/admin/ItemAuditView.vue'),
           meta: { requiresAdmin: true, title: '商品审核' }
+        },
+        {
+          path: 'wants',
+          name: 'admin-wants',
+          component: () => import('@/views/admin/WantAuditView.vue'),
+          meta: { requiresAdmin: true, title: '求购审核' }
         },
         {
           path: 'reports',

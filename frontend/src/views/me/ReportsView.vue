@@ -172,7 +172,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { reportApi } from '@/api/social'
 import {
   labelOf,
@@ -187,6 +187,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import StatusTag from '@/components/StatusTag.vue'
 
 const router = useRouter()
+const route = useRoute()
 
 const FETCH_SIZE = 50
 const PAGE_SIZE = 8
@@ -200,6 +201,7 @@ const pageSize = PAGE_SIZE
 const detailVisible = ref(false)
 const detailLoading = ref(false)
 const detailReport = ref<ReportVO | null>(null)
+const openedQueryReport = ref<number | null>(null)
 
 const statusOptions: { value: ReportStatus | 'ALL'; label: string }[] = [
   { value: 'ALL', label: '全部状态' },
@@ -225,7 +227,9 @@ const pagedReports = computed(() => {
 const hasReports = computed(() => reports.value.length > 0)
 
 const emptyDescription = computed(() =>
-  hasReports.value ? '当前筛选状态下没有举报记录' : '你还没有提交过举报，遇到违规商品或行为可以在详情页发起举报'
+  hasReports.value
+    ? '当前筛选状态下没有举报记录'
+    : '你还没有提交过举报，遇到违规商品、求购或订单行为可以在详情页发起举报'
 )
 
 const emptyActionText = computed(() => (hasReports.value ? '查看全部举报' : '去市场逛逛'))
@@ -269,6 +273,29 @@ async function openDetail(report: ReportVO): Promise<void> {
   }
 }
 
+async function openReportFromQuery(): Promise<void> {
+  const raw = Array.isArray(route.query.report) ? route.query.report[0] : route.query.report
+  if (raw === null || raw === undefined || !/^\d+$/.test(String(raw))) return
+  const id = Number(raw)
+  if (!Number.isInteger(id) || id <= 0 || openedQueryReport.value === id) return
+  openedQueryReport.value = id
+  const existing = reports.value.find((report) => report.id === id)
+  if (existing) {
+    await openDetail(existing)
+    return
+  }
+  detailReport.value = null
+  detailVisible.value = true
+  detailLoading.value = true
+  try {
+    detailReport.value = await reportApi.detail(id)
+  } catch {
+    detailVisible.value = false
+  } finally {
+    detailLoading.value = false
+  }
+}
+
 function handleEmptyAction(): void {
   if (hasReports.value) {
     statusFilter.value = 'ALL'
@@ -288,7 +315,17 @@ watch(total, (value) => {
   }
 })
 
-onMounted(loadReports)
+watch(
+  () => route.query.report,
+  () => {
+    void openReportFromQuery()
+  }
+)
+
+onMounted(async () => {
+  await loadReports()
+  await openReportFromQuery()
+})
 </script>
 
 <style scoped>

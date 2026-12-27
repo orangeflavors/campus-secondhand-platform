@@ -61,6 +61,9 @@ app:
     timeout-hours: 24
     # 同一商品待确认请求上限（BR-19 候选值 10 条）
     max-pending-per-item: 10
+  want:
+    # 同一求购需求同时存在的待确认卖家订单上限
+    max-pending: 10
   review:
     # 评价窗口（BR-11 候选值 7 天）
     window-days: 7

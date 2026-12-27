@@ -2,6 +2,7 @@ import { get, post } from '@/utils/request'
 import type {
   AdminItemVO,
   AdminUserVO,
+  AdminWantedVO,
   AuditLogVO,
   ItemStatus,
   ModerationActionType,
@@ -10,7 +11,8 @@ import type {
   PageResult,
   ReportStatus,
   ReportVO,
-  StatsVO
+  StatsVO,
+  WantStatus
 } from '@/types'
 
 export const adminItemApi = {
@@ -43,6 +45,15 @@ export const adminReportApi = {
   close: (id: number) => post<ReportVO>(`/admin/reports/${id}/close`),
   resolveAppeal: (id: number, data: { uphold: boolean; reason: string }) =>
     post<ReportVO>(`/admin/reports/${id}/appeal/resolve`, data)
+}
+
+export const adminWantApi = {
+  list: (params: { status?: WantStatus | ''; keyword?: string; page?: number; size?: number }) =>
+    get<PageResult<AdminWantedVO>>('/admin/wants', params as Record<string, unknown>),
+  approve: (id: number) => post<AdminWantedVO>(`/admin/wants/${id}/approve`),
+  reject: (id: number, reason: string) => post<AdminWantedVO>(`/admin/wants/${id}/reject`, { reason }),
+  takedown: (id: number, data: { reason: string; ruleBasis?: string }) =>
+    post<AdminWantedVO>(`/admin/wants/${id}/takedown`, data)
 }
 
 export const adminUserApi = {

@@ -3,7 +3,7 @@
     <header class="page-head">
       <div>
         <h1 class="page-title">通知中心</h1>
-        <p class="page-subtitle">商品审核、订单进展、举报处理与账户状态变更都会在这里提醒你。</p>
+        <p class="page-subtitle">商品与求购审核、订单进展、举报处理与账户状态变更都会在这里提醒你。</p>
       </div>
       <div class="head-actions">
         <span v-if="unreadCount > 0" class="unread-pill">
@@ -52,6 +52,7 @@
           <div class="notice-icon">
             <el-icon :size="20">
               <Goods v-if="notice.type === 'ITEM'" />
+              <Sell v-else-if="notice.type === 'WANT'" />
               <List v-else-if="notice.type === 'ORDER'" />
               <Flag v-else-if="notice.type === 'REPORT'" />
               <Star v-else-if="notice.type === 'REVIEW'" />
@@ -119,6 +120,7 @@ const markingAll = ref(false)
 
 const notificationTypeTag: Record<NotificationType, TagType> = {
   ITEM: 'success',
+  WANT: 'primary',
   ORDER: 'primary',
   REPORT: 'danger',
   REVIEW: 'warning',
@@ -168,13 +170,17 @@ function targetOf(notice: NotificationVO): string | null {
       return notice.relatedId ? `/me/orders/${notice.relatedId}` : null
     case 'ITEM':
       return notice.relatedId ? `/items/${notice.relatedId}` : null
+    case 'WANT':
+    case 'DEMAND':
+      return notice.relatedId ? `/wants/${notice.relatedId}` : null
     case 'REPORT':
-      return '/me/reports'
+      return notice.relatedId ? `/me/reports?report=${notice.relatedId}` : '/me/reports'
     case 'APPEAL':
       return notice.relatedId ? `/me/appeals?report=${notice.relatedId}` : '/me/appeals'
     case 'CONVERSATION':
       return notice.relatedId ? `/messages?conversation=${notice.relatedId}` : null
     default:
+      if (notice.type === 'WANT' && notice.relatedId) return `/wants/${notice.relatedId}`
       return null
   }
 }

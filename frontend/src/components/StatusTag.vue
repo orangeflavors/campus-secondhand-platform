@@ -15,12 +15,14 @@ import {
   orderStatusTag,
   reportStatusLabels,
   reportStatusTag,
+  wantStatusLabels,
+  wantStatusTag,
   type TagType
 } from '@/utils/dict'
 
 const props = withDefaults(
   defineProps<{
-    kind: 'item' | 'order' | 'report' | 'account' | 'auth'
+    kind: 'item' | 'want' | 'order' | 'report' | 'account' | 'auth'
     value: string
     effect?: 'light' | 'dark' | 'plain'
     text?: string
@@ -33,6 +35,8 @@ const text = computed(() => {
   switch (props.kind) {
     case 'item':
       return itemStatusLabels[props.value as keyof typeof itemStatusLabels] || props.value
+    case 'want':
+      return wantStatusLabels[props.value as keyof typeof wantStatusLabels] || props.value
     case 'order':
       return orderStatusLabels[props.value as keyof typeof orderStatusLabels] || props.value
     case 'report':
@@ -50,6 +54,8 @@ const tagType = computed<TagType>(() => {
   switch (props.kind) {
     case 'item':
       return itemStatusTag[props.value as keyof typeof itemStatusTag] || 'info'
+    case 'want':
+      return wantStatusTag[props.value as keyof typeof wantStatusTag] || 'info'
     case 'order':
       return orderStatusTag[props.value as keyof typeof orderStatusTag] || 'info'
     case 'report':

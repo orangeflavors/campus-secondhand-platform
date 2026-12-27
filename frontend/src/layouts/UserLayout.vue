@@ -29,6 +29,10 @@
           <el-icon><Goods /></el-icon>
           <span>我的商品</span>
         </el-menu-item>
+        <el-menu-item index="/me/wants">
+          <el-icon><Sell /></el-icon>
+          <span>我的求购</span>
+        </el-menu-item>
         <el-menu-item index="/me/favorites">
           <el-icon><Star /></el-icon>
           <span>我的收藏</span>

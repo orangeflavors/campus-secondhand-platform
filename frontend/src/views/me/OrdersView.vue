@@ -3,7 +3,9 @@
     <header class="page-head">
       <div>
         <h1 class="page-title">我的订单</h1>
-        <p class="page-subtitle">查看购买与售出记录，按可执行的操作处理待确认请求与线下交付。</p>
+        <p class="page-subtitle">
+          查看商品与求购订单，按可执行的操作处理待确认请求、报价撤回与线下交付。
+        </p>
       </div>
       <div class="head-actions">
         <span v-if="!loading" class="count-pill">共 {{ orders.length }} 笔</span>
@@ -29,6 +31,14 @@
       </el-tabs>
 
       <div class="filter-actions">
+        <el-select v-model="sourceFilter" class="source-select" placeholder="全部来源">
+          <el-option
+            v-for="option in sourceOptions"
+            :key="option.value"
+            :label="option.label"
+            :value="option.value"
+          />
+        </el-select>
         <el-select v-model="statusFilter" class="status-select" placeholder="全部状态">
           <el-option
             v-for="option in statusOptions"
@@ -38,6 +48,16 @@
           />
         </el-select>
       </div>
+    </div>
+
+    <div v-if="effectiveWantId !== null" class="surface want-filter-banner">
+      <el-icon><Sell /></el-icon>
+      <span>仅展示求购 <strong>#{{ effectiveWantId }}</strong> 收到的订单</span>
+      <span class="muted small banner-hint">
+        卖家向你提出的报价会显示在这里；接受其中一份后，其余待确认报价会自动取消。
+      </span>
+      <span class="spacer" />
+      <el-button text type="primary" @click="clearWantFilter">查看全部求购订单</el-button>
     </div>
 
     <div v-loading="loading" class="orders-panel">
@@ -51,7 +71,7 @@
               :loading="actionId === order.id"
               @click="acceptOrder(order)"
             >
-              接受
+              {{ acceptActionLabel(order) }}
             </el-button>
             <el-button
               v-if="order.actions.canReject"
@@ -59,7 +79,7 @@
               :disabled="actionId === order.id"
               @click="openReasonDialog(order, 'reject')"
             >
-              拒绝
+              {{ rejectActionLabel(order) }}
             </el-button>
             <el-button
               v-if="order.actions.canCancel"
@@ -67,7 +87,7 @@
               :disabled="actionId === order.id"
               @click="openReasonDialog(order, 'cancel')"
             >
-              取消订单
+              {{ cancelActionLabel(order) }}
             </el-button>
             <el-button
               v-if="order.actions.canConfirm"
@@ -108,7 +128,7 @@
       :close-on-click-modal="false"
     >
       <p class="dialog-hint">{{ reasonDialogHint }}</p>
-      <div v-if="reasonMode === 'cancel'" class="preset-row">
+      <div v-if="reasonMode === 'cancel' && !isWithdrawDialog" class="preset-row">
         <el-button
           v-for="preset in cancelReasonPresets"
           :key="preset"
@@ -125,12 +145,18 @@
         :rows="4"
         maxlength="200"
         show-word-limit
-        :placeholder="reasonMode === 'reject' ? '请说明拒绝原因（2-200 字）' : '请说明取消原因（2-200 字）'"
+        :placeholder="reasonPlaceholder"
       />
       <p class="dialog-tip">理由需为 2-200 字，提交后将通知对方。</p>
       <template #footer>
         <el-button @click="reasonDialogVisible = false">再想想</el-button>
-        <el-button type="primary" :loading="reasonSubmitting" @click="submitReason">确认提交</el-button>
+        <el-button
+          :type="reasonMode === 'reject' ? 'danger' : 'warning'"
+          :loading="reasonSubmitting"
+          @click="submitReason"
+        >
+          {{ reasonConfirmText }}
+        </el-button>
       </template>
     </el-dialog>
   </div>
@@ -138,21 +164,50 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { orderApi } from '@/api/order'
 import { cancelReasonPresets, orderStatusLabels } from '@/utils/dict'
-import type { OrderStatus, OrderVO } from '@/types'
+import type { OrderSourceType, OrderStatus, OrderVO } from '@/types'
 import EmptyState from '@/components/EmptyState.vue'
 import OrderCard from '@/components/OrderCard.vue'
 
 type OrderRole = 'BUYER' | 'SELLER'
 type ReasonMode = 'reject' | 'cancel'
 
+const SOURCE_VALUES: OrderSourceType[] = ['ITEM', 'DEMAND']
+const ORDER_STATUS_VALUES = Object.keys(orderStatusLabels) as OrderStatus[]
+
+const route = useRoute()
 const router = useRouter()
 
-const activeRole = ref<string>('BUYER')
-const statusFilter = ref<OrderStatus | ''>('')
+function queryString(value: unknown): string {
+  if (Array.isArray(value)) {
+    const first = value[0]
+    return first === null || first === undefined ? '' : String(first)
+  }
+  return value === null || value === undefined ? '' : String(value)
+}
+
+function parsePositiveInt(value: string): number | null {
+  if (!/^\d+$/.test(value)) return null
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+function parseSource(value: string): OrderSourceType | '' {
+  return (SOURCE_VALUES as string[]).includes(value) ? (value as OrderSourceType) : ''
+}
+
+function parseStatus(value: string): OrderStatus | '' {
+  return (ORDER_STATUS_VALUES as string[]).includes(value) ? (value as OrderStatus) : ''
+}
+
+const activeRole = ref<string>(queryString(route.query.role) === 'SELLER' ? 'SELLER' : 'BUYER')
+const sourceFilter = ref<OrderSourceType | ''>(parseSource(queryString(route.query.source)))
+const statusFilter = ref<OrderStatus | ''>(parseStatus(queryString(route.query.status)))
+const wantIdFilter = ref<number | null>(parsePositiveInt(queryString(route.query.wantId)))
+
 const orders = ref<OrderVO[]>([])
 const loading = ref(false)
 const actionId = ref<number | null>(null)
@@ -163,6 +218,8 @@ const reasonTarget = ref<OrderVO | null>(null)
 const actionReason = ref('')
 const reasonSubmitting = ref(false)
 
+let requestSeq = 0
+
 const statusOptions: { value: OrderStatus | ''; label: string }[] = [
   { value: '', label: '全部状态' },
   ...(Object.entries(orderStatusLabels) as [OrderStatus, string][]).map(([value, label]) => ({
@@ -171,35 +228,142 @@ const statusOptions: { value: OrderStatus | ''; label: string }[] = [
   }))
 ]
 
+const sourceOptions: { value: OrderSourceType | ''; label: string }[] = [
+  { value: '', label: '全部来源' },
+  { value: 'ITEM', label: '商品订单' },
+  { value: 'DEMAND', label: '求购订单' }
+]
+
 const currentRole = computed<OrderRole>(() => (activeRole.value === 'SELLER' ? 'SELLER' : 'BUYER'))
 
-const emptyDescription = computed(() => {
-  const actionText = currentRole.value === 'SELLER' ? '卖出' : '买到'
-  return statusFilter.value ? `当前状态下暂无${actionText}的订单` : `还没有${actionText}的订单`
+/** 仅当处在「买家 + 求购订单」上下文时，才启用以求购维度过滤收到的订单 */
+const effectiveWantId = computed<number | null>(() => {
+  if (wantIdFilter.value === null) return null
+  if (currentRole.value !== 'BUYER' || sourceFilter.value !== 'DEMAND') return null
+  return wantIdFilter.value
 })
 
-const reasonDialogTitle = computed(() =>
-  reasonMode.value === 'reject' ? '拒绝购买请求' : '取消订单'
+const emptyDescription = computed(() => {
+  const roleText = currentRole.value === 'SELLER' ? '卖出' : '买到'
+  const kindText =
+    sourceFilter.value === 'DEMAND' ? '求购' : sourceFilter.value === 'ITEM' ? '商品' : ''
+  if (effectiveWantId.value !== null) {
+    return statusFilter.value ? '该求购当前状态下暂无订单' : '该求购还没有收到的订单'
+  }
+  if (statusFilter.value) {
+    return `当前筛选条件下暂无${roleText}的${kindText}订单`
+  }
+  return `还没有${roleText}的${kindText}订单`
+})
+
+function isDemandPendingBuyer(order: OrderVO): boolean {
+  return order.sourceType === 'DEMAND' && order.status === 'PENDING_BUYER'
+}
+
+function isSellerWithdraw(order: OrderVO): boolean {
+  return isDemandPendingBuyer(order) && order.myRole === 'SELLER'
+}
+
+function acceptActionLabel(order: OrderVO): string {
+  return isDemandPendingBuyer(order) ? '接受报价' : '接受'
+}
+
+function rejectActionLabel(order: OrderVO): string {
+  return isDemandPendingBuyer(order) ? '拒绝报价' : '拒绝'
+}
+
+function cancelActionLabel(order: OrderVO): string {
+  return isSellerWithdraw(order) ? '撤回报价' : '取消订单'
+}
+
+const isWithdrawDialog = computed(
+  () =>
+    reasonMode.value === 'cancel' &&
+    !!reasonTarget.value &&
+    isSellerWithdraw(reasonTarget.value)
 )
 
-const reasonDialogHint = computed(() =>
-  reasonMode.value === 'reject'
-    ? '拒绝后该购买请求将被取消，并通知买家。'
-    : '取消后订单将关闭，商品状态以服务端处理结果为准。'
-)
+const reasonDialogTitle = computed(() => {
+  if (reasonMode.value === 'reject') {
+    return reasonTarget.value && isDemandPendingBuyer(reasonTarget.value)
+      ? '拒绝求购报价'
+      : '拒绝购买请求'
+  }
+  return isWithdrawDialog.value ? '撤回报价' : '取消订单'
+})
+
+const reasonDialogHint = computed(() => {
+  if (reasonMode.value === 'reject') {
+    return reasonTarget.value && isDemandPendingBuyer(reasonTarget.value)
+      ? '拒绝后该报价请求将被取消，并通知卖家。求购仍开放时其他卖家可以继续报价，请说明拒绝原因。'
+      : '拒绝后该购买请求将被取消，并通知买家。请说明拒绝原因。'
+  }
+  if (isWithdrawDialog.value) {
+    return '撤回后该报价将失效并通知买家。求购仍开放时，你可以重新向求购人提出订单。'
+  }
+  if (reasonTarget.value?.sourceType === 'DEMAND') {
+    return '取消后该求购订单将关闭，求购需求会恢复为求购中，可继续接收卖家报价。'
+  }
+  return '取消后订单将关闭，商品状态以服务端处理结果为准。'
+})
+
+const reasonPlaceholder = computed(() => {
+  if (reasonMode.value === 'reject') {
+    return reasonTarget.value && isDemandPendingBuyer(reasonTarget.value)
+      ? '请说明拒绝该报价的原因（2-200 字）'
+      : '请说明拒绝原因（2-200 字）'
+  }
+  return isWithdrawDialog.value ? '请说明撤回报价的原因（2-200 字）' : '请说明取消原因（2-200 字）'
+})
+
+const reasonConfirmText = computed(() => {
+  if (reasonMode.value === 'reject') {
+    return reasonTarget.value && isDemandPendingBuyer(reasonTarget.value)
+      ? '确认拒绝报价'
+      : '确认拒绝'
+  }
+  return isWithdrawDialog.value ? '确认撤回' : '确认取消'
+})
+
+function syncQuery(): void {
+  const query: Record<string, string> = {}
+  if (activeRole.value === 'SELLER') query.role = 'SELLER'
+  if (sourceFilter.value) query.source = sourceFilter.value
+  if (statusFilter.value) query.status = statusFilter.value
+  if (effectiveWantId.value !== null) query.wantId = String(effectiveWantId.value)
+  void router.replace({ path: route.path, query })
+}
 
 async function loadOrders(): Promise<void> {
+  const seq = ++requestSeq
   loading.value = true
   try {
-    orders.value = await orderApi.list({
+    const list = await orderApi.list({
       role: currentRole.value,
-      status: statusFilter.value || undefined
+      status: statusFilter.value || undefined,
+      source: sourceFilter.value || undefined
     })
+    if (seq !== requestSeq) return
+    let rows: OrderVO[] = Array.isArray(list) ? list : []
+    // 双重保险：后端未按 source 过滤时，前端仍只展示对应来源的订单
+    if (sourceFilter.value === 'DEMAND') {
+      rows = rows.filter((order) => order.sourceType === 'DEMAND')
+    } else if (sourceFilter.value === 'ITEM') {
+      rows = rows.filter((order) => order.sourceType !== 'DEMAND')
+    }
+    if (effectiveWantId.value !== null) {
+      rows = rows.filter((order) => order.demand?.id === effectiveWantId.value)
+    }
+    orders.value = rows
   } catch {
     /* 接口错误已由请求拦截器统一提示，保留当前列表 */
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
+}
+
+function clearWantFilter(): void {
+  wantIdFilter.value = null
 }
 
 async function runAction(
@@ -220,16 +384,27 @@ async function runAction(
 }
 
 async function acceptOrder(order: OrderVO): Promise<void> {
+  const demandQuote = isDemandPendingBuyer(order)
   try {
     await ElMessageBox.confirm(
-      `确认接受订单 ${order.orderNo} 的购买请求吗？接受后商品将被锁定，其他待确认请求会自动取消。`,
-      '接受购买请求',
-      { type: 'warning', confirmButtonText: '确认接受', cancelButtonText: '再想想' }
+      demandQuote
+        ? `确认接受订单 ${order.orderNo} 的求购报价吗？接受后该求购的其他待确认报价将自动取消，订单进入待交付阶段。`
+        : `确认接受订单 ${order.orderNo} 的购买请求吗？接受后商品将被锁定，其他待确认请求会自动取消。`,
+      demandQuote ? '接受求购报价' : '接受购买请求',
+      {
+        type: 'warning',
+        confirmButtonText: demandQuote ? '确认接受报价' : '确认接受',
+        cancelButtonText: '再想想'
+      }
     )
   } catch {
     return
   }
-  await runAction(order.id, () => orderApi.accept(order.id), '已接受该购买请求')
+  await runAction(
+    order.id,
+    () => orderApi.accept(order.id),
+    demandQuote ? '已接受该求购报价，请与卖家约定交付' : '已接受该购买请求'
+  )
 }
 
 async function confirmOrder(order: OrderVO): Promise<void> {
@@ -261,14 +436,16 @@ async function submitReason(): Promise<void> {
     return
   }
 
+  const withdraw = isWithdrawDialog.value
+  const demandQuote = isDemandPendingBuyer(target)
   reasonSubmitting.value = true
   try {
     if (reasonMode.value === 'reject') {
       await orderApi.reject(target.id, reason)
-      ElMessage.success('已拒绝该购买请求')
+      ElMessage.success(demandQuote ? '已拒绝该求购报价' : '已拒绝该购买请求')
     } else {
       await orderApi.cancel(target.id, reason)
-      ElMessage.success('订单已取消')
+      ElMessage.success(withdraw ? '报价已撤回' : '订单已取消')
     }
     reasonDialogVisible.value = false
     await loadOrders()
@@ -280,11 +457,12 @@ async function submitReason(): Promise<void> {
 }
 
 function goDetail(order: OrderVO): void {
-  router.push(`/me/orders/${order.id}`)
+  void router.push(`/me/orders/${order.id}`)
 }
 
-watch([activeRole, statusFilter], () => {
-  loadOrders()
+watch([activeRole, statusFilter, sourceFilter, wantIdFilter], () => {
+  syncQuery()
+  void loadOrders()
 })
 
 onMounted(loadOrders)
@@ -366,8 +544,33 @@ onMounted(loadOrders)
   flex-shrink: 0;
 }
 
+.source-select {
+  width: 132px;
+}
+
 .status-select {
   width: 158px;
+}
+
+.want-filter-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-color: #f0e2c8;
+  background: #fffaf1;
+  color: #8a5b11;
+  font-size: 13px;
+}
+
+.want-filter-banner > .el-icon {
+  color: #d9a441;
+  font-size: 16px;
+}
+
+.want-filter-banner .banner-hint {
+  color: #a98448;
 }
 
 .orders-panel {
@@ -433,6 +636,7 @@ onMounted(loadOrders)
     justify-content: flex-end;
   }
 
+  .source-select,
   .status-select {
     width: 100%;
   }

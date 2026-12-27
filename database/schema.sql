@@ -20,11 +20,14 @@ DROP TABLE IF EXISTS report;
 DROP TABLE IF EXISTS review;
 DROP TABLE IF EXISTS handover_log;
 DROP TABLE IF EXISTS handover_record;
+DROP TABLE IF EXISTS offer_image;
 DROP TABLE IF EXISTS trade_order;
 DROP TABLE IF EXISTS message;
 DROP TABLE IF EXISTS conversation;
 DROP TABLE IF EXISTS favorite;
 DROP TABLE IF EXISTS item_image;
+DROP TABLE IF EXISTS wanted_image;
+DROP TABLE IF EXISTS wanted_post;
 DROP TABLE IF EXISTS item;
 DROP TABLE IF EXISTS category;
 DROP TABLE IF EXISTS sys_user;
@@ -120,6 +123,46 @@ CREATE TABLE item_image (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '商品图片';
 
 -- ----------------------------------------------------------------------------
+-- 求购需求（买家发布，经审核后由卖家提出订单）
+-- ----------------------------------------------------------------------------
+CREATE TABLE wanted_post (
+  id                   BIGINT        NOT NULL AUTO_INCREMENT,
+  buyer_id             BIGINT        NOT NULL COMMENT '求购人（创建后不可更换）',
+  title                VARCHAR(100)  NOT NULL,
+  category_id          BIGINT        NOT NULL,
+  acceptable_condition VARCHAR(20)   NOT NULL DEFAULT 'GOOD'
+                       COMMENT '可接受成色：NEW / LIKE_NEW / GOOD / FAIR',
+  description          TEXT          COMMENT '求购说明',
+  budget_max           DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '预算上限，0 表示接受免费流转',
+  handover_area        VARCHAR(50)   DEFAULT NULL COMMENT '期望的校内交付区域',
+  status               VARCHAR(20)   NOT NULL DEFAULT 'DRAFT'
+                       COMMENT 'DRAFT/PENDING/REJECTED/OPEN/IN_PROGRESS/FULFILLED/OFF_SHELF/VIOLATED',
+  reject_reason        VARCHAR(500)  DEFAULT NULL COMMENT '审核驳回或违规下架原因',
+  audit_by             BIGINT        DEFAULT NULL COMMENT '审核管理员',
+  audit_at             DATETIME      DEFAULT NULL COMMENT '审核时间',
+  listed_at            DATETIME      DEFAULT NULL COMMENT '公开时间，用于排序',
+  created_at           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at           DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  version              INT           NOT NULL DEFAULT 0,
+  PRIMARY KEY (id),
+  KEY idx_wanted_status_listed (status, listed_at),
+  KEY idx_wanted_category (category_id),
+  KEY idx_wanted_buyer (buyer_id, status),
+  CONSTRAINT fk_wanted_buyer FOREIGN KEY (buyer_id) REFERENCES sys_user (id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '求购需求';
+
+CREATE TABLE wanted_image (
+  id          BIGINT       NOT NULL AUTO_INCREMENT,
+  wanted_id   BIGINT       NOT NULL,
+  url         VARCHAR(255) NOT NULL,
+  sort_no     INT          NOT NULL DEFAULT 0,
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_wanted_image_wanted (wanted_id),
+  CONSTRAINT fk_wanted_image_post FOREIGN KEY (wanted_id) REFERENCES wanted_post (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '求购参考图片';
+
+-- ----------------------------------------------------------------------------
 -- 收藏（FR-014）
 -- ----------------------------------------------------------------------------
 CREATE TABLE favorite (
@@ -139,19 +182,23 @@ CREATE TABLE favorite (
 -- ----------------------------------------------------------------------------
 CREATE TABLE conversation (
   id              BIGINT   NOT NULL AUTO_INCREMENT,
-  item_id         BIGINT   NOT NULL,
+  target_type     VARCHAR(20) NOT NULL DEFAULT 'ITEM' COMMENT 'ITEM / DEMAND',
+  item_id         BIGINT   DEFAULT NULL,
+  demand_id       BIGINT   DEFAULT NULL,
   buyer_id        BIGINT   NOT NULL,
   seller_id       BIGINT   NOT NULL,
   last_message_at DATETIME DEFAULT NULL,
   created_at      DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_conversation_item_buyer (item_id, buyer_id),
+  UNIQUE KEY uk_conversation_demand_seller (demand_id, seller_id),
   KEY idx_conversation_buyer (buyer_id),
   KEY idx_conversation_seller (seller_id),
   CONSTRAINT fk_conversation_item FOREIGN KEY (item_id) REFERENCES item (id),
+  CONSTRAINT fk_conversation_demand FOREIGN KEY (demand_id) REFERENCES wanted_post (id),
   CONSTRAINT fk_conversation_buyer FOREIGN KEY (buyer_id) REFERENCES sys_user (id),
   CONSTRAINT fk_conversation_seller FOREIGN KEY (seller_id) REFERENCES sys_user (id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '商品咨询会话';
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '发布对象咨询会话';
 
 CREATE TABLE message (
   id              BIGINT        NOT NULL AUTO_INCREMENT,
@@ -172,14 +219,20 @@ CREATE TABLE message (
 CREATE TABLE trade_order (
   id                  BIGINT       NOT NULL AUTO_INCREMENT,
   order_no            VARCHAR(32)  NOT NULL COMMENT '订单/请求号',
-  item_id             BIGINT       NOT NULL,
+  source_type         VARCHAR(20)  NOT NULL DEFAULT 'ITEM' COMMENT 'ITEM / DEMAND',
+  item_id             BIGINT       DEFAULT NULL,
+  demand_id           BIGINT       DEFAULT NULL,
   buyer_id            BIGINT       NOT NULL,
   seller_id           BIGINT       NOT NULL,
   status              VARCHAR(30)  NOT NULL DEFAULT 'PENDING_SELLER'
-                      COMMENT 'PENDING_SELLER/DELIVERING/BUYER_CONFIRMED/SELLER_CONFIRMED/COMPLETED/CANCELLED/DISPUTE/MANAGEMENT_CLOSED',
+                      COMMENT 'PENDING_SELLER/PENDING_BUYER/DELIVERING/BUYER_CONFIRMED/SELLER_CONFIRMED/COMPLETED/CANCELLED/DISPUTE/MANAGEMENT_CLOSED',
+  source_title        VARCHAR(100) DEFAULT NULL COMMENT '提出订单时的发布标题快照',
   request_remark      VARCHAR(255) DEFAULT NULL COMMENT '买家请求备注',
+  offer_price         DECIMAL(10,2) DEFAULT NULL COMMENT '卖家对求购需求的报价',
+  offer_condition     VARCHAR(20) DEFAULT NULL COMMENT '卖家提供的成色',
+  offer_description   TEXT         COMMENT '卖家供给说明',
   cancel_type         VARCHAR(30)  DEFAULT NULL
-                      COMMENT 'BUYER_CANCEL/SELLER_REJECT/TIMEOUT/NOT_SELECTED/ADMIN_CLOSE',
+                      COMMENT 'BUYER_CANCEL/SELLER_CANCEL/SELLER_REJECT/BUYER_REJECT/SELLER_WITHDRAW/TIMEOUT/NOT_SELECTED/DEMAND_CLOSED/ADMIN_CLOSE',
   cancel_reason       VARCHAR(500) DEFAULT NULL,
   cancelled_by        BIGINT       DEFAULT NULL,
   accepted_at         DATETIME     DEFAULT NULL,
@@ -201,18 +254,45 @@ CREATE TABLE trade_order (
                         CASE WHEN status = 'PENDING_SELLER'
                              THEN CONCAT(item_id, '-', buyer_id) ELSE NULL END
                       ) STORED COMMENT '待确认请求去重键',
+  active_demand_key   BIGINT       GENERATED ALWAYS AS (
+                        CASE WHEN status IN ('DELIVERING','BUYER_CONFIRMED','SELLER_CONFIRMED','DISPUTE')
+                             THEN demand_id ELSE NULL END
+                      ) STORED COMMENT '求购需求活跃订单去重键',
+  pending_proposer_key VARCHAR(80) GENERATED ALWAYS AS (
+                        CASE WHEN status = 'PENDING_BUYER'
+                             THEN CONCAT(demand_id, '-', seller_id) ELSE NULL END
+                      ) STORED COMMENT '卖家待确认报价去重键',
   PRIMARY KEY (id),
   UNIQUE KEY uk_order_no (order_no),
   UNIQUE KEY uk_order_active_item (active_item_key),
   UNIQUE KEY uk_order_pending_buyer (pending_buyer_key),
+  UNIQUE KEY uk_order_active_demand (active_demand_key),
+  UNIQUE KEY uk_order_pending_proposer (pending_proposer_key),
   KEY idx_order_item (item_id),
+  KEY idx_order_demand (demand_id),
   KEY idx_order_buyer (buyer_id, status),
   KEY idx_order_seller (seller_id, status),
   KEY idx_order_status (status),
   CONSTRAINT fk_order_item FOREIGN KEY (item_id) REFERENCES item (id),
+  CONSTRAINT fk_order_demand FOREIGN KEY (demand_id) REFERENCES wanted_post (id),
   CONSTRAINT fk_order_buyer FOREIGN KEY (buyer_id) REFERENCES sys_user (id),
-  CONSTRAINT fk_order_seller FOREIGN KEY (seller_id) REFERENCES sys_user (id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单（待确认请求与已接受订单）';
+  CONSTRAINT fk_order_seller FOREIGN KEY (seller_id) REFERENCES sys_user (id),
+  CONSTRAINT chk_order_source CHECK (
+    (source_type = 'ITEM' AND item_id IS NOT NULL AND demand_id IS NULL)
+    OR (source_type = 'DEMAND' AND item_id IS NULL AND demand_id IS NOT NULL)
+  )
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '订单（待确认请求、卖家报价与已接受订单）';
+
+CREATE TABLE offer_image (
+  id         BIGINT       NOT NULL AUTO_INCREMENT,
+  order_id   BIGINT       NOT NULL,
+  url        VARCHAR(255) NOT NULL,
+  sort_no    INT          NOT NULL DEFAULT 0,
+  created_at DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  KEY idx_offer_image_order (order_id),
+  CONSTRAINT fk_offer_image_order FOREIGN KEY (order_id) REFERENCES trade_order (id) ON DELETE CASCADE
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '卖家求购订单的实物图片';
 
 -- ----------------------------------------------------------------------------
 -- 线下交付约定与双方确认（FR-021 ~ FR-024）
@@ -269,7 +349,7 @@ CREATE TABLE report (
   id               BIGINT        NOT NULL AUTO_INCREMENT,
   report_no        VARCHAR(32)   NOT NULL,
   reporter_id      BIGINT        NOT NULL,
-  target_type      VARCHAR(20)   NOT NULL COMMENT 'ITEM / USER / MESSAGE',
+  target_type      VARCHAR(20)   NOT NULL COMMENT 'ITEM / DEMAND / ORDER / USER / MESSAGE',
   target_id        BIGINT        NOT NULL,
   category         VARCHAR(30)   NOT NULL COMMENT '举报类别',
   description      VARCHAR(1000) NOT NULL,
@@ -301,7 +381,7 @@ CREATE TABLE report (
 
 CREATE TABLE moderation_action (
   id                BIGINT       NOT NULL AUTO_INCREMENT,
-  target_type       VARCHAR(20)  NOT NULL COMMENT 'ITEM / USER',
+  target_type       VARCHAR(20)  NOT NULL COMMENT 'ITEM / DEMAND / USER',
   target_id         BIGINT       NOT NULL,
   action_type       VARCHAR(30)  NOT NULL COMMENT 'TAKEDOWN/WARN/LIMIT/BAN/UNBAN',
   operator_id       BIGINT       NOT NULL,
@@ -330,7 +410,7 @@ CREATE TABLE audit_log (
   operator_id   BIGINT       DEFAULT NULL,
   operator_name VARCHAR(50)  DEFAULT NULL,
   action        VARCHAR(50)  NOT NULL COMMENT '动作编码，如 ITEM_APPROVE',
-  target_type   VARCHAR(20)  DEFAULT NULL COMMENT 'ITEM/ORDER/USER/REPORT/SYSTEM',
+  target_type   VARCHAR(20)  DEFAULT NULL COMMENT 'ITEM/WANT/ORDER/USER/REPORT/SYSTEM',
   target_id     BIGINT       DEFAULT NULL,
   reason        VARCHAR(500) DEFAULT NULL,
   before_value  TEXT         COMMENT '变更前值（JSON）',
@@ -349,10 +429,10 @@ CREATE TABLE audit_log (
 CREATE TABLE notification (
   id           BIGINT       NOT NULL AUTO_INCREMENT,
   user_id      BIGINT       NOT NULL,
-  type         VARCHAR(30)  NOT NULL COMMENT 'ITEM/ORDER/REPORT/REVIEW/ACCOUNT/SYSTEM',
+  type         VARCHAR(30)  NOT NULL COMMENT 'ITEM/WANT/ORDER/REPORT/REVIEW/ACCOUNT/SYSTEM',
   title        VARCHAR(100) NOT NULL,
   content      VARCHAR(500) NOT NULL,
-  related_type VARCHAR(20)  DEFAULT NULL COMMENT 'ITEM/ORDER/REPORT/CONVERSATION/APPEAL',
+  related_type VARCHAR(20)  DEFAULT NULL COMMENT 'ITEM/WANT/ORDER/REPORT/CONVERSATION/APPEAL',
   related_id   BIGINT       DEFAULT NULL,
   read_flag    TINYINT      NOT NULL DEFAULT 0,
   send_status  VARCHAR(20)  NOT NULL DEFAULT 'SENT' COMMENT 'SENT/FAILED',

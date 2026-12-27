@@ -1,13 +1,13 @@
 package com.campus.trade.controller;
 
 import com.campus.trade.common.ApiResponse;
+import com.campus.trade.common.BizException;
 import com.campus.trade.security.SecurityUtils;
 import com.campus.trade.security.UserPrincipal;
 import com.campus.trade.service.ConversationService;
 import com.campus.trade.vo.ConversationVO;
 import com.campus.trade.vo.MessageVO;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.validation.annotation.Validated;
@@ -29,7 +29,7 @@ public class ConversationController {
 
     private final ConversationService conversationService;
 
-    public record CreateConversationRequest(@NotNull(message = "请选择商品") Long itemId) {
+    public record CreateConversationRequest(Long itemId, Long demandId) {
     }
 
     public record SendMessageRequest(
@@ -41,6 +41,14 @@ public class ConversationController {
     @PostMapping
     public ApiResponse<ConversationVO> create(@RequestBody CreateConversationRequest request) {
         UserPrincipal principal = SecurityUtils.requireMessaging();
+        boolean hasItem = request.itemId() != null;
+        boolean hasDemand = request.demandId() != null;
+        if (hasItem == hasDemand) {
+            throw BizException.badRequest("请在商品或求购需求中选择一个咨询对象");
+        }
+        if (hasDemand) {
+            return ApiResponse.ok(conversationService.createForDemand(request.demandId(), principal.id()));
+        }
         return ApiResponse.ok(conversationService.create(request.itemId(), principal.id()));
     }
 

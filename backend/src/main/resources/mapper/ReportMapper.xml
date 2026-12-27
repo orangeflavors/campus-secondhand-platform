@@ -82,9 +82,13 @@
     <sql id="againstMeWhere">
         FROM report r
         LEFT JOIN item i ON r.target_type = 'ITEM' AND i.id = r.target_id
+        LEFT JOIN wanted_post w ON r.target_type = 'DEMAND' AND w.id = r.target_id
+        LEFT JOIN trade_order o ON r.target_type = 'ORDER' AND o.id = r.target_id
         WHERE (
             (r.target_type = 'USER' AND r.target_id = #{userId})
             OR (r.target_type = 'ITEM' AND i.seller_id = #{userId})
+            OR (r.target_type = 'DEMAND' AND w.buyer_id = #{userId})
+            OR (r.target_type = 'ORDER' AND o.seller_id = #{userId})
         )
           AND (
             r.status IN ('UPHELD', 'PENDING_APPEAL')

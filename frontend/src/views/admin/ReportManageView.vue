@@ -309,7 +309,7 @@
                 {{ option.label }}
               </el-radio>
             </el-radio-group>
-            <span class="field-hint">商品举报仅支持违规下架；用户举报支持警告、限权、封禁。</span>
+            <span class="field-hint">{{ actionFieldHint }}</span>
           </el-form-item>
 
           <el-form-item v-if="showDuration" label="处置时长（天）" prop="durationDays">
@@ -326,6 +326,12 @@
             <span class="field-hint">{{ durationHint }}</span>
           </el-form-item>
         </template>
+        <p
+          v-else-if="handleForm.result === 'UPHELD' && handleTarget?.targetType === 'ORDER'"
+          class="muted small message-note"
+        >
+          订单举报成立后，平台会自动处理关联订单：待确认订单取消，已接受未终结的订单转入争议处理；无需选择处置动作。
+        </p>
         <p
           v-else-if="handleForm.result === 'UPHELD' && handleTarget?.targetType === 'MESSAGE'"
           class="muted small message-note"
@@ -594,13 +600,20 @@ const handleActionOptions: { value: ModerationActionType; label: string }[] = [
 const availableActionOptions = computed(() => {
   const target = handleTarget.value
   if (!target) return []
-  if (target.targetType === 'ITEM') {
+  if (target.targetType === 'ITEM' || target.targetType === 'DEMAND') {
     return handleActionOptions.filter((option) => option.value === 'TAKEDOWN')
   }
   if (target.targetType === 'USER') {
     return handleActionOptions.filter((option) => option.value !== 'TAKEDOWN')
   }
   return []
+})
+
+const actionFieldHint = computed(() => {
+  const target = handleTarget.value
+  if (target?.targetType === 'USER') return '用户举报支持警告、限权、封禁。'
+  if (target?.targetType === 'DEMAND') return '求购举报仅支持违规下架，举报成立后将下架该求购。'
+  return '商品举报仅支持违规下架；用户举报支持警告、限权、封禁。'
 })
 
 function isHandleResult(value: string): value is HandleResult {
@@ -669,7 +682,7 @@ watch(
 )
 
 function defaultActionType(row: ReportVO): string {
-  if (row.targetType === 'ITEM') return 'TAKEDOWN'
+  if (row.targetType === 'ITEM' || row.targetType === 'DEMAND') return 'TAKEDOWN'
   if (row.targetType === 'USER') return 'WARN'
   return ''
 }

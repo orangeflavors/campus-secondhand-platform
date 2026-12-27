@@ -31,6 +31,7 @@ public class NotificationService {
 
     private static final Map<String, String> TYPE_TEXT = Map.of(
             TradeConst.NOTIFY_ITEM, "商品",
+            TradeConst.NOTIFY_WANT, "求购",
             TradeConst.NOTIFY_ORDER, "订单",
             TradeConst.NOTIFY_REPORT, "举报",
             TradeConst.NOTIFY_REVIEW, "评价",

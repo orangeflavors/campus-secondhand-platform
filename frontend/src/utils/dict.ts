@@ -8,7 +8,8 @@ import type {
   NotificationType,
   OrderStatus,
   ReportStatus,
-  ReportTargetType
+  ReportTargetType,
+  WantStatus
 } from '@/types'
 
 export type TagType = 'success' | 'warning' | 'danger' | 'info' | 'primary'
@@ -51,8 +52,31 @@ export const itemStatusTag: Record<ItemStatus, TagType> = {
   VIOLATED: 'danger'
 }
 
+export const wantStatusLabels: Record<WantStatus, string> = {
+  DRAFT: '草稿',
+  PENDING: '待审核',
+  REJECTED: '审核驳回',
+  OPEN: '求购中',
+  IN_PROGRESS: '交易中',
+  FULFILLED: '已满足',
+  OFF_SHELF: '已下架',
+  VIOLATED: '违规下架'
+}
+
+export const wantStatusTag: Record<WantStatus, TagType> = {
+  DRAFT: 'info',
+  PENDING: 'warning',
+  REJECTED: 'danger',
+  OPEN: 'success',
+  IN_PROGRESS: 'primary',
+  FULFILLED: 'success',
+  OFF_SHELF: 'info',
+  VIOLATED: 'danger'
+}
+
 export const orderStatusLabels: Record<OrderStatus, string> = {
   PENDING_SELLER: '待卖家确认',
+  PENDING_BUYER: '待买家确认',
   DELIVERING: '待线下交付',
   BUYER_CONFIRMED: '买家已确认',
   SELLER_CONFIRMED: '卖家已确认',
@@ -64,6 +88,7 @@ export const orderStatusLabels: Record<OrderStatus, string> = {
 
 export const orderStatusTag: Record<OrderStatus, TagType> = {
   PENDING_SELLER: 'warning',
+  PENDING_BUYER: 'warning',
   DELIVERING: 'primary',
   BUYER_CONFIRMED: 'primary',
   SELLER_CONFIRMED: 'primary',
@@ -78,7 +103,11 @@ export const cancelTypeLabels: Record<CancelType, string> = {
   SELLER_REJECT: '卖家拒绝',
   TIMEOUT: '超时未确认',
   NOT_SELECTED: '未中选',
-  ADMIN_CLOSE: '管理员关闭'
+  ADMIN_CLOSE: '管理员关闭',
+  BUYER_REJECT: '买家拒绝',
+  SELLER_WITHDRAW: '卖家撤回',
+  SELLER_CANCEL: '卖家取消',
+  DEMAND_CLOSED: '求购需求已关闭'
 }
 
 export const reportStatusLabels: Record<ReportStatus, string> = {
@@ -104,7 +133,9 @@ export const reportStatusTag: Record<ReportStatus, TagType> = {
 export const reportTargetTypeLabels: Record<ReportTargetType, string> = {
   ITEM: '商品',
   USER: '用户',
-  MESSAGE: '消息'
+  MESSAGE: '消息',
+  DEMAND: '求购需求',
+  ORDER: '求购订单'
 }
 
 export const reportCategoryOptions: SelectOption[] = [
@@ -156,6 +187,7 @@ export const actionTypeLabels: Record<ModerationActionType, string> = {
 
 export const notificationTypeLabels: Record<NotificationType, string> = {
   ITEM: '商品',
+  WANT: '求购',
   ORDER: '订单',
   REPORT: '举报',
   REVIEW: '评价',
@@ -180,6 +212,12 @@ export const sortOptions: SelectOption[] = [
   { value: 'latest', label: '最新发布' },
   { value: 'price_asc', label: '价格从低到高' },
   { value: 'price_desc', label: '价格从高到低' }
+]
+
+export const wantSortOptions: SelectOption[] = [
+  { value: 'latest', label: '最新发布' },
+  { value: 'budget_desc', label: '预算从高到低' },
+  { value: 'budget_asc', label: '预算从低到高' }
 ]
 
 export const cancelReasonPresets = [

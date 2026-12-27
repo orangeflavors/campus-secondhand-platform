@@ -1,6 +1,7 @@
 import { get, post, put } from '@/utils/request'
 import type {
   HandoverLogVO,
+  OrderSourceType,
   OrderStatus,
   OrderVO,
   ReviewVO
@@ -13,7 +14,13 @@ export interface CreateOrderPayload {
 
 export const orderApi = {
   create: (data: CreateOrderPayload) => post<OrderVO>('/orders', data),
-  list: (params: { role?: 'BUYER' | 'SELLER'; status?: OrderStatus | ''; page?: number; size?: number }) =>
+  list: (params: {
+    role?: 'BUYER' | 'SELLER'
+    status?: OrderStatus | ''
+    source?: OrderSourceType
+    page?: number
+    size?: number
+  }) =>
     get<OrderVO[]>('/orders', params as Record<string, unknown>),
   detail: (id: number) => get<OrderVO>(`/orders/${id}`),
   accept: (id: number) => post<OrderVO>(`/orders/${id}/accept`),

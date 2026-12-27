@@ -8,6 +8,11 @@ import java.time.LocalDateTime;
 @Data
 public class ConversationVO {
     private Long id;
+    private String targetType;
+    private Long targetId;
+    private String targetTitle;
+    private String targetCoverUrl;
+    private BigDecimal targetPrice;
     private Long itemId;
     private String itemTitle;
     private String itemCoverUrl;
