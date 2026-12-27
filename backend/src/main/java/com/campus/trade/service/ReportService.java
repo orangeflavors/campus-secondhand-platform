@@ -401,12 +401,9 @@ public class ReportService {
         if (target == null) {
             return;
         }
-        String expectedStatus = switch (action.getActionType()) {
-            case TradeConst.ACTION_LIMIT -> TradeConst.ACCOUNT_LIMITED;
-            case TradeConst.ACTION_BAN -> TradeConst.ACCOUNT_BANNED;
-            default -> null;
-        };
-        if (expectedStatus == null) {
+        boolean restriction = TradeConst.ACTION_LIMIT.equals(action.getActionType())
+                || TradeConst.ACTION_BAN.equals(action.getActionType());
+        if (!restriction) {
             // 警告不改变账户状态，只需要撤销处置记录本身。
             auditService.log("USER_SANCTION_REVOKED", "USER", target.getId(),
                     "申诉复核撤销警告：" + reviewReason, action.getActionType(), null);
@@ -414,16 +411,36 @@ public class ReportService {
         }
 
         String beforeStatus = target.getAccountStatus();
-        String afterStatus = beforeStatus;
-        if (expectedStatus.equals(beforeStatus)) {
-            long otherActive = moderationActionMapper.countOtherActiveRestrictions(
-                    target.getId(), action.getId(), now);
-            if (otherActive == 0) {
-                userMapper.updateAccountStatus(target.getId(), TradeConst.ACCOUNT_NORMAL, null,
-                        TextUtils.trimTo("申诉复核撤销原处置：" + reviewReason, 255));
-                afterStatus = TradeConst.ACCOUNT_NORMAL;
+        // 撤销一条限制后，按剩余的生效限制重算：BAN 优先于 LIMIT，无生效限制才恢复 NORMAL。
+        // 不能只判断“还有其他处罚就保持当前状态”，否则只剩 LIMIT 时可能仍错误地保留 BANNED。
+        List<ModerationAction> activeRestrictions = moderationActionMapper.listActiveRestrictions(target.getId(), now);
+        ModerationAction activeBan = null;
+        ModerationAction activeLimit = null;
+        for (ModerationAction candidate : activeRestrictions) {
+            if (activeBan == null && TradeConst.ACTION_BAN.equals(candidate.getActionType())) {
+                activeBan = candidate;
+            } else if (activeLimit == null && TradeConst.ACTION_LIMIT.equals(candidate.getActionType())) {
+                activeLimit = candidate;
             }
         }
+        String afterStatus;
+        LocalDateTime limitedUntil;
+        String statusReason;
+        if (activeBan != null) {
+            afterStatus = TradeConst.ACCOUNT_BANNED;
+            limitedUntil = activeBan.getEffectiveTo();
+            statusReason = activeBan.getReason();
+        } else if (activeLimit != null) {
+            afterStatus = TradeConst.ACCOUNT_LIMITED;
+            limitedUntil = activeLimit.getEffectiveTo();
+            statusReason = activeLimit.getReason();
+        } else {
+            afterStatus = TradeConst.ACCOUNT_NORMAL;
+            limitedUntil = null;
+            statusReason = "申诉复核撤销原处置：" + reviewReason;
+        }
+        userMapper.updateAccountStatus(target.getId(), afterStatus, limitedUntil,
+                TextUtils.trimTo(statusReason, 255));
         auditService.log("USER_SANCTION_REVOKED", "USER", target.getId(), reviewReason, beforeStatus, afterStatus);
     }
 

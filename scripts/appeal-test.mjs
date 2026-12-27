@@ -328,6 +328,144 @@ async function main() {
   assert.equal((await ok('GET', '/auth/me', { token: targetMulti.token })).accountStatus, 'NORMAL');
   pass('最后一项生效限权被撤销后，账户恢复 NORMAL');
 
+  /* -------------------- 五、手动解封必须结清旧限制，后续举报封禁仍可申诉恢复 -------------------- */
+  const targetReban = await verifiedUser('u');
+  const reportReban1 = await ok('POST', '/reports', {
+    token: reporter.token,
+    body: { targetType: 'USER', targetId: targetReban.id, category: 'FRAUD', description: '申诉回归测试：第一次举报成立并封禁。' }
+  });
+  await ok('POST', `/admin/reports/${reportReban1.id}/handle`, {
+    token: admin.token,
+    body: {
+      result: 'UPHELD',
+      ruleBasis: '测试规则 BR-TEST-05',
+      reason: '申诉回归测试：举报成立并封禁账户',
+      actionType: 'BAN',
+      durationDays: null
+    }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetReban.token })).accountStatus, 'BANNED');
+
+  const manualUnbanReason = '申诉回归测试：管理员核实后手动解封';
+  await ok('POST', `/admin/users/${targetReban.id}/sanction`, {
+    token: admin.token,
+    body: { actionType: 'UNBAN', reason: manualUnbanReason, ruleBasis: '测试规则 BR-TEST-05' }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetReban.token })).accountStatus, 'NORMAL');
+  const actionsAfterUnban = await ok('GET', `/admin/users/${targetReban.id}/actions`, { token: admin.token });
+  const reversedReportBan = actionsAfterUnban.find(
+    (action) => action.actionType === 'BAN' && action.reversalReason === `管理员解封：${manualUnbanReason}`
+  );
+  assert.ok(reversedReportBan, '手动解封应把此前仍生效的 BAN 记录标记为已撤销');
+  assert.ok(reversedReportBan.reversedAt);
+  assert.equal(reversedReportBan.reversedBy, admin.user.id);
+  pass('管理员手动解封后，此前生效的 BAN 记录同步标记为已撤销');
+
+  const reportReban2 = await ok('POST', '/reports', {
+    token: reporter.token,
+    body: { targetType: 'USER', targetId: targetReban.id, category: 'ABUSE', description: '申诉回归测试：解封后再次被举报并封禁。' }
+  });
+  await ok('POST', `/admin/reports/${reportReban2.id}/handle`, {
+    token: admin.token,
+    body: {
+      result: 'UPHELD',
+      ruleBasis: '测试规则 BR-TEST-05',
+      reason: '申诉回归测试：解封后再次成立并封禁账户',
+      actionType: 'BAN',
+      durationDays: null
+    }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetReban.token })).accountStatus, 'BANNED');
+  await ok('POST', `/reports/${reportReban2.id}/appeal`, {
+    token: targetReban.token, body: { reason: '申诉回归测试：申请复核解封后的新封禁。' }
+  });
+  await ok('POST', `/admin/reports/${reportReban2.id}/appeal/resolve`, {
+    token: admin.token, body: { uphold: false, reason: '申诉回归测试：撤销新封禁，旧封禁已在手动解封时结清。' }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetReban.token })).accountStatus, 'NORMAL');
+  pass('手动解封结清新旧限制后，新的举报封禁经申诉撤销可恢复 NORMAL，不再被旧 BAN 阻挡');
+
+  /* -------------------- 六、按剩余生效限制重算账户状态 -------------------- */
+  const targetMixed = await verifiedUser('l');
+  await ok('POST', `/admin/users/${targetMixed.id}/sanction`, {
+    token: admin.token,
+    body: { actionType: 'LIMIT', reason: '申诉回归测试：独立限权仍然生效', ruleBasis: '测试规则 BR-TEST-06', durationDays: 5 }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetMixed.token })).accountStatus, 'LIMITED');
+  const reportMixed = await ok('POST', '/reports', {
+    token: reporter.token,
+    body: { targetType: 'USER', targetId: targetMixed.id, category: 'OTHER', description: '申诉回归测试：在限权期间再次举报成立并封禁。' }
+  });
+  await ok('POST', `/admin/reports/${reportMixed.id}/handle`, {
+    token: admin.token,
+    body: {
+      result: 'UPHELD', ruleBasis: '测试规则 BR-TEST-06', reason: '申诉回归测试：举报成立并封禁',
+      actionType: 'BAN', durationDays: null
+    }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetMixed.token })).accountStatus, 'BANNED');
+  await ok('POST', `/reports/${reportMixed.id}/appeal`, {
+    token: targetMixed.token, body: { reason: '申诉回归测试：对举报对应的封禁申请复核。' }
+  });
+  await ok('POST', `/admin/reports/${reportMixed.id}/appeal/resolve`, {
+    token: admin.token, body: { uphold: false, reason: '申诉回归测试：撤销举报对应的封禁，独立限权仍生效。' }
+  });
+  const mixedAfterRevoke = await ok('GET', '/auth/me', { token: targetMixed.token });
+  assert.equal(mixedAfterRevoke.accountStatus, 'LIMITED');
+  assert.ok(mixedAfterRevoke.limitedUntil, '重算为 LIMITED 后仍应保留剩余限权的到期时间');
+  assert.equal(mixedAfterRevoke.statusReason, '申诉回归测试：独立限权仍然生效');
+  pass('撤销封禁后如果仍有独立限权，账户应降为 LIMITED 并保留限权到期时间');
+
+  const mixedUnbanReason = '申诉回归测试：结清剩余限权';
+  await ok('POST', `/admin/users/${targetMixed.id}/sanction`, {
+    token: admin.token, body: { actionType: 'UNBAN', reason: mixedUnbanReason }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetMixed.token })).accountStatus, 'NORMAL');
+  const mixedActions = await ok('GET', `/admin/users/${targetMixed.id}/actions`, { token: admin.token });
+  assert.ok(mixedActions.some(
+    (action) => action.actionType === 'LIMIT'
+      && action.reversalReason === `管理员解封：${mixedUnbanReason}`
+      && action.reversedAt
+  ));
+  pass('手动解封结清剩余的 LIMIT 记录并恢复 NORMAL');
+
+  const targetKeepBan = await verifiedUser('b');
+  await ok('POST', `/admin/users/${targetKeepBan.id}/sanction`, {
+    token: admin.token,
+    body: { actionType: 'BAN', reason: '申诉回归测试：独立封禁仍然生效', ruleBasis: '测试规则 BR-TEST-07' }
+  });
+  const reportKeepBan = await ok('POST', '/reports', {
+    token: reporter.token,
+    body: { targetType: 'USER', targetId: targetKeepBan.id, category: 'FRAUD', description: '申诉回归测试：已有独立封禁时再次举报成立。' }
+  });
+  await ok('POST', `/admin/reports/${reportKeepBan.id}/handle`, {
+    token: admin.token,
+    body: { result: 'UPHELD', ruleBasis: '测试规则 BR-TEST-07', reason: '申诉回归测试：再次封禁', actionType: 'BAN', durationDays: null }
+  });
+  await ok('POST', `/reports/${reportKeepBan.id}/appeal`, {
+    token: targetKeepBan.token, body: { reason: '申诉回归测试：申请复核举报对应的封禁。' }
+  });
+  const keepBanReviewReason = '申诉回归测试：撤销举报对应的封禁，但保留独立封禁。';
+  await ok('POST', `/admin/reports/${reportKeepBan.id}/appeal/resolve`, {
+    token: admin.token, body: { uphold: false, reason: keepBanReviewReason }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetKeepBan.token })).accountStatus, 'BANNED');
+  pass('另一条独立 BAN 仍生效时，撤销举报对应的封禁不会误解除账户封禁');
+
+  const keepBanUnbanReason = '申诉回归测试：最终解封并结清所有限制';
+  await ok('POST', `/admin/users/${targetKeepBan.id}/sanction`, {
+    token: admin.token, body: { actionType: 'UNBAN', reason: keepBanUnbanReason }
+  });
+  assert.equal((await ok('GET', '/auth/me', { token: targetKeepBan.token })).accountStatus, 'NORMAL');
+  const keepBanActions = await ok('GET', `/admin/users/${targetKeepBan.id}/actions`, { token: admin.token });
+  const bansAfterUnban = keepBanActions.filter((action) => action.actionType === 'BAN');
+  assert.equal(bansAfterUnban.length, 2);
+  assert.ok(bansAfterUnban.every((action) => action.reversedAt), '手动解封应结清所有仍未撤销的 BAN 记录');
+  assert.ok(bansAfterUnban.some(
+    (action) => action.reversalReason === `管理员解封：${keepBanUnbanReason}`
+  ));
+  pass('手动解封结清剩余的 BAN 记录并恢复 NORMAL');
+
   console.log(`\n用户侧申诉闭环测试全部通过：${passed} 项`);
 }
 
