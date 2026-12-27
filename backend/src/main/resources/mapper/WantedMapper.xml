@@ -1,0 +1,227 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.trade.mapper.WantedMapper">
+
+    <sql id="wantedColumns">
+        id, buyer_id, title, category_id, acceptable_condition, description, budget_max,
+        handover_area, status, reject_reason, audit_by, audit_at, listed_at,
+        created_at, updated_at, version
+    </sql>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO wanted_post (buyer_id, title, category_id, acceptable_condition, description,
+                                 budget_max, handover_area, status, listed_at)
+        VALUES (#{buyerId}, #{title}, #{categoryId}, #{acceptableCondition}, #{description},
+                #{budgetMax}, #{handoverArea}, #{status}, #{listedAt})
+    </insert>
+
+    <update id="update">
+        UPDATE wanted_post
+        SET title = #{title},
+            category_id = #{categoryId},
+            acceptable_condition = #{acceptableCondition},
+            description = #{description},
+            budget_max = #{budgetMax},
+            handover_area = #{handoverArea},
+            status = #{status},
+            reject_reason = #{rejectReason},
+            listed_at = #{listedAt},
+            version = version + 1
+        WHERE id = #{id}
+    </update>
+
+    <select id="findById" resultType="com.campus.trade.entity.WantedPost">
+        SELECT <include refid="wantedColumns"/> FROM wanted_post WHERE id = #{id}
+    </select>
+
+    <select id="findByIdForUpdate" resultType="com.campus.trade.entity.WantedPost">
+        SELECT <include refid="wantedColumns"/> FROM wanted_post WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <select id="findByIds" resultType="com.campus.trade.entity.WantedPost">
+        SELECT <include refid="wantedColumns"/> FROM wanted_post
+        WHERE id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <sql id="cardSelect">
+        SELECT w.id,
+               w.title,
+               (SELECT img.url FROM wanted_image img WHERE img.wanted_id = w.id
+                ORDER BY img.sort_no, img.id LIMIT 1) AS cover_url,
+               w.category_id,
+               c.name AS category_name,
+               w.budget_max,
+               w.acceptable_condition,
+               w.handover_area,
+               w.status,
+               w.buyer_id,
+               u.nickname AS buyer_nickname,
+               u.auth_status AS buyer_auth_status,
+               w.listed_at,
+               w.created_at
+        FROM wanted_post w
+        JOIN category c ON c.id = w.category_id
+        JOIN sys_user u ON u.id = w.buyer_id
+    </sql>
+
+    <sql id="searchCondition">
+        <where>
+            AND w.status = 'OPEN'
+            <if test="keyword != null and keyword != ''">
+                AND (w.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                     OR w.description LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+            <if test="categoryId != null">
+                AND w.category_id = #{categoryId}
+            </if>
+            <if test="minBudget != null">
+                AND w.budget_max &gt;= #{minBudget}
+            </if>
+            <if test="maxBudget != null">
+                AND w.budget_max &lt;= #{maxBudget}
+            </if>
+            <if test="condition != null and condition != ''">
+                AND w.acceptable_condition = #{condition}
+            </if>
+            <if test="area != null and area != ''">
+                AND w.handover_area = #{area}
+            </if>
+        </where>
+    </sql>
+
+    <select id="search" resultType="com.campus.trade.vo.WantedCardVO">
+        <include refid="cardSelect"/>
+        <include refid="searchCondition"/>
+        <choose>
+            <when test="sort == 'budget_asc'">ORDER BY w.budget_max ASC, w.id DESC</when>
+            <when test="sort == 'budget_desc'">ORDER BY w.budget_max DESC, w.id DESC</when>
+            <otherwise>ORDER BY w.listed_at DESC, w.id DESC</otherwise>
+        </choose>
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countSearch" resultType="long">
+        SELECT COUNT(*)
+        FROM wanted_post w
+        <include refid="searchCondition"/>
+    </select>
+
+    <select id="findByBuyer" resultType="com.campus.trade.vo.WantedCardVO">
+        <include refid="cardSelect"/>
+        <where>
+            AND w.buyer_id = #{buyerId}
+            <if test="status != null and status != ''">
+                AND w.status = #{status}
+            </if>
+        </where>
+        ORDER BY w.updated_at DESC, w.id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="countByBuyer" resultType="long">
+        SELECT COUNT(*) FROM wanted_post
+        WHERE buyer_id = #{buyerId}
+        <if test="status != null and status != ''">
+            AND status = #{status}
+        </if>
+    </select>
+
+    <select id="findCardById" resultType="com.campus.trade.vo.WantedCardVO">
+        <include refid="cardSelect"/>
+        WHERE w.id = #{id}
+    </select>
+
+    <sql id="adminSelect">
+        SELECT w.id,
+               w.title,
+               (SELECT img.url FROM wanted_image img WHERE img.wanted_id = w.id
+                ORDER BY img.sort_no, img.id LIMIT 1) AS cover_url,
+               w.category_id,
+               c.name AS category_name,
+               w.budget_max,
+               w.acceptable_condition,
+               w.handover_area,
+               w.buyer_id,
+               u.nickname AS buyer_nickname,
+               u.auth_status AS buyer_auth_status,
+               w.status,
+               w.reject_reason,
+               w.description,
+               w.created_at,
+               w.audit_at,
+               w.listed_at
+        FROM wanted_post w
+        JOIN category c ON c.id = w.category_id
+        JOIN sys_user u ON u.id = w.buyer_id
+    </sql>
+
+    <select id="adminSearch" resultType="com.campus.trade.vo.AdminWantedVO">
+        <include refid="adminSelect"/>
+        <where>
+            <if test="status != null and status != ''">
+                AND w.status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (w.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                     OR u.nickname LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+        </where>
+        ORDER BY w.created_at DESC, w.id DESC
+        LIMIT #{offset}, #{size}
+    </select>
+
+    <select id="adminCount" resultType="long">
+        SELECT COUNT(*)
+        FROM wanted_post w
+        JOIN sys_user u ON u.id = w.buyer_id
+        <where>
+            <if test="status != null and status != ''">
+                AND w.status = #{status}
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (w.title LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!'
+                     OR u.nickname LIKE CONCAT('%', #{keyword}, '%') ESCAPE '!')
+            </if>
+        </where>
+    </select>
+
+    <select id="findAdminById" resultType="com.campus.trade.vo.AdminWantedVO">
+        <include refid="adminSelect"/>
+        WHERE w.id = #{id}
+    </select>
+
+    <update id="updateStatus">
+        UPDATE wanted_post
+        SET status = #{status},
+            reject_reason = #{rejectReason},
+            audit_by = #{auditBy},
+            audit_at = #{auditAt},
+            listed_at = #{listedAt},
+            version = version + 1
+        WHERE id = #{id}
+    </update>
+
+    <delete id="deleteById">
+        DELETE FROM wanted_post WHERE id = #{id}
+    </delete>
+
+    <select id="countByStatus" resultType="long">
+        SELECT COUNT(*) FROM wanted_post WHERE status = #{status}
+    </select>
+
+    <select id="countCreatedBetween" resultType="long">
+        SELECT COUNT(*) FROM wanted_post WHERE created_at &gt;= #{from} AND created_at &lt; #{to}
+    </select>
+
+    <select id="countByCategoryBetween" resultType="java.util.Map">
+        SELECT c.name AS name, COUNT(*) AS count
+        FROM wanted_post w
+        JOIN category c ON c.id = w.category_id
+        WHERE w.created_at &gt;= #{from} AND w.created_at &lt; #{to}
+        GROUP BY c.id, c.name
+        ORDER BY COUNT(*) DESC
+    </select>
+
+</mapper>

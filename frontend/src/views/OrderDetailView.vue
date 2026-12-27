@@ -24,15 +24,27 @@
         <div class="order-title-row">
           <div class="order-title-main">
             <div class="order-no">订单号 {{ order.orderNo }}</div>
-            <h1 class="order-title">{{ order.item.title }}</h1>
+            <h1 class="order-title">{{ orderTargetTitle(order) }}</h1>
             <div class="order-meta">
               <span>创建于 {{ formatDateTime(order.createdAt) }}</span>
               <span>我的身份：{{ order.myRole === 'BUYER' ? '买家' : '卖家' }}</span>
-              <span v-if="order.acceptedAt">卖家接受于 {{ formatDateTime(order.acceptedAt) }}</span>
+              <span>订单来源：{{ sourceLabel }}</span>
+              <span v-if="order.acceptedAt">{{ acceptedLabel }} {{ formatDateTime(order.acceptedAt) }}</span>
               <span v-if="order.completedAt">完成于 {{ formatDateTime(order.completedAt) }}</span>
             </div>
           </div>
-          <StatusTag kind="order" :value="order.status" effect="dark" class="order-status" />
+          <div class="order-status-group">
+            <el-tag :type="isDemand ? 'warning' : 'success'" effect="plain" round size="small">
+              {{ sourceLabel }}
+            </el-tag>
+            <StatusTag
+              kind="order"
+              :value="order.status"
+              :text="order.statusText"
+              effect="dark"
+              class="order-status"
+            />
+          </div>
         </div>
 
         <el-alert
@@ -43,8 +55,24 @@
           class="status-alert"
         >
           <template #title>等待卖家确认 · {{ remainingText }}</template>
+          <div v-if="order.myRole === 'BUYER'">
+            你已向卖家提交购买请求，卖家需在 {{ formatDateTime(order.expireAt) }} 前确认；超时后请求会自动取消。你也可在操作区主动取消。
+          </div>
+          <div v-else>
+            买家正等待你在 {{ formatDateTime(order.expireAt) }} 前确认该购买请求；超时后请求会自动取消。你也可在操作区拒绝。
+          </div>
+        </el-alert>
+
+        <el-alert
+          v-if="order.status === 'PENDING_BUYER'"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="status-alert"
+        >
+          <template #title>{{ pendingBuyerTitle }} · {{ remainingText }}</template>
           <div>
-            卖家需在 {{ formatDateTime(order.expireAt) }} 前确认该购买请求；超时后请求会自动取消。你也可在操作区主动取消。
+            {{ pendingBuyerDescription }}
           </div>
         </el-alert>
 
@@ -67,33 +95,88 @@
           align-center
           class="order-steps"
         >
-          <el-step title="提交请求" :description="stepDescriptions[0]" />
-          <el-step title="卖家接受" :description="stepDescriptions[1]" />
-          <el-step title="双方确认" :description="stepDescriptions[2]" />
-          <el-step title="完成" :description="stepDescriptions[3]" />
+          <el-step
+            v-for="(title, index) in stepTitles"
+            :key="title"
+            :title="title"
+            :description="stepDescriptions[index]"
+          />
         </el-steps>
       </section>
 
       <div class="order-grid">
         <div class="order-main">
           <section class="surface item-summary-card">
-            <h2 class="section-title"><span class="bar"></span>商品信息</h2>
-            <router-link :to="`/items/${order.item.id}`" class="order-item-link">
+            <h2 class="section-title">
+              <span class="bar"></span>{{ isDemand ? '求购信息' : '商品信息' }}
+            </h2>
+            <router-link :to="orderTargetPath(order) || '/me/orders'" class="order-item-link">
               <el-image
-                :src="order.item.coverUrl || '/images/placeholder.svg'"
+                :src="orderTargetCover(order)"
                 fit="cover"
                 class="order-item-cover"
               >
                 <template #error>
-                  <div class="thumb-fallback"><el-icon><Picture /></el-icon></div>
+                  <div class="thumb-fallback">
+                    <el-icon>
+                      <Sell v-if="isDemand" />
+                      <Picture v-else />
+                    </el-icon>
+                  </div>
                 </template>
               </el-image>
               <div class="order-item-info">
-                <strong>{{ order.item.title }}</strong>
-                <span class="price-text">{{ formatPrice(order.item.price) }}</span>
-                <span class="muted small">查看商品详情 →</span>
+                <strong>{{ orderTargetTitle(order) }}</strong>
+                <span v-if="isDemand" class="price-text">
+                  求购预算 {{ formatPrice(order.demand?.budgetMax) }}
+                </span>
+                <span v-else class="price-text">{{ formatPrice(order.item?.price) }}</span>
+                <span class="muted small">{{ isDemand ? '查看求购详情 →' : '查看商品详情 →' }}</span>
               </div>
             </router-link>
+          </section>
+
+          <section v-if="isDemand" class="surface offer-card">
+            <h2 class="section-title"><span class="bar"></span>卖家报价信息</h2>
+            <div class="offer-grid">
+              <div class="offer-field">
+                <span class="offer-label">报价金额</span>
+                <strong class="offer-price">{{ formatPrice(order.offerPrice) }}</strong>
+              </div>
+              <div class="offer-field">
+                <span class="offer-label">物品成色</span>
+                <strong>{{ orderOfferConditionText(order) || '—' }}</strong>
+              </div>
+              <div class="offer-field">
+                <span class="offer-label">求购预算上限</span>
+                <strong>{{ formatPrice(order.demand?.budgetMax) }}</strong>
+              </div>
+            </div>
+
+            <div class="offer-description">
+              <span class="offer-label">报价说明</span>
+              <p>{{ order.offerDescription || '卖家未填写报价说明。' }}</p>
+            </div>
+
+            <div v-if="offerImages.length" class="offer-images">
+              <span class="offer-label">报价图片</span>
+              <div class="offer-image-grid">
+                <el-image
+                  v-for="(image, index) in offerImages"
+                  :key="`${image}-${index}`"
+                  :src="image"
+                  fit="cover"
+                  class="offer-image"
+                  :preview-src-list="offerImages"
+                  :initial-index="index"
+                  preview-teleported
+                >
+                  <template #error>
+                    <div class="thumb-fallback"><el-icon><Picture /></el-icon></div>
+                  </template>
+                </el-image>
+              </div>
+            </div>
           </section>
 
           <section class="surface parties-card">
@@ -125,7 +208,7 @@
             </div>
 
             <div v-if="order.requestRemark" class="request-remark">
-              <span class="muted small">买家请求备注</span>
+              <span class="muted small">{{ isDemand ? '卖家报价备注' : '买家请求备注' }}</span>
               <p>{{ order.requestRemark }}</p>
             </div>
           </section>
@@ -263,7 +346,7 @@
                 :disabled="!!actionLoading"
                 @click="handleAccept"
               >
-                接受请求
+                {{ acceptActionLabel }}
               </el-button>
               <el-button
                 v-if="order.actions?.canReject"
@@ -272,7 +355,7 @@
                 :disabled="!!actionLoading"
                 @click="openReasonDialog('reject')"
               >
-                拒绝请求
+                {{ rejectActionLabel }}
               </el-button>
               <el-button
                 v-if="order.actions?.canCancel"
@@ -281,7 +364,7 @@
                 :disabled="!!actionLoading"
                 @click="openReasonDialog('cancel')"
               >
-                取消订单
+                {{ cancelActionLabel }}
               </el-button>
               <el-button
                 v-if="order.actions?.canConfirm"
@@ -315,6 +398,20 @@
             <div class="action-note">
               <el-icon><WarningFilled /></el-icon>
               <span>平台不代管资金，请当面验货后再付款。</span>
+            </div>
+
+            <div class="report-entry">
+              <el-button text type="danger" @click="openReportDialog">
+                <el-icon><Flag /></el-icon>
+                {{ reportActionLabel }}
+              </el-button>
+              <p class="muted small">
+                {{
+                  canReportOrder
+                    ? '如遇卖家虚假报价、诱导私下交易或欺诈，请及时举报订单。'
+                    : '如遇对方辱骂骚扰、欺诈等行为，可举报该用户。'
+                }}
+              </p>
             </div>
           </section>
 
@@ -361,7 +458,7 @@
       append-to-body
     >
       <p class="dialog-hint">{{ reasonDialogHint }}</p>
-      <div v-if="reasonAction === 'cancel'" class="preset-list">
+      <div v-if="reasonAction === 'cancel' && !isWithdrawAction" class="preset-list">
         <el-button
           v-for="preset in cancelReasonPresets"
           :key="preset"
@@ -402,9 +499,7 @@
       append-to-body
     >
       <RiskNotice />
-      <p class="confirm-description">
-        请确认你已当面验货并完成实物交付。双方都确认后，订单将标记为「已完成」，商品标记为「已售出」。
-      </p>
+      <p class="confirm-description">{{ confirmDescription }}</p>
       <el-checkbox v-model="confirmChecked">
         我已当面验货并完成交付，确认无误
       </el-checkbox>
@@ -471,6 +566,49 @@
         <el-button type="primary" :loading="handoverSubmitting" @click="submitHandover">保存约定</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog
+      v-model="reportVisible"
+      :title="reportDialogTitle"
+      width="min(480px, 94vw)"
+      :close-on-click-modal="false"
+      append-to-body
+    >
+      <div v-if="order" class="report-target-summary">
+        <el-icon><Flag /></el-icon>
+        <div class="report-target-main">
+          <strong>{{ reportDialogTitle }}</strong>
+          <span class="muted small">{{ reportTargetDescription }}</span>
+        </div>
+      </div>
+      <el-form label-position="top" class="report-form">
+        <el-form-item label="举报类别" required>
+          <el-select v-model="reportForm.category" placeholder="请选择举报类别" class="full-width">
+            <el-option
+              v-for="option in reportCategoryOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="举报说明" required>
+          <el-input
+            v-model="reportForm.description"
+            type="textarea"
+            :rows="4"
+            maxlength="1000"
+            show-word-limit
+            :placeholder="reportPlaceholder"
+          />
+        </el-form-item>
+      </el-form>
+      <p class="dialog-tip muted small">{{ reportHint }}</p>
+      <template #footer>
+        <el-button @click="reportVisible = false">取消</el-button>
+        <el-button type="danger" :loading="reportSubmitting" @click="submitReport">提交举报</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -478,9 +616,22 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import type { HandoverLogVO, OrderVO, ReviewVO } from '@/types'
+import type { HandoverLogVO, OrderVO, ReportTargetType, ReviewVO } from '@/types'
 import { orderApi } from '@/api/order'
-import { areas as fallbackAreas, cancelReasonPresets } from '@/utils/dict'
+import { reportApi } from '@/api/social'
+import {
+  areas as fallbackAreas,
+  cancelReasonPresets,
+  reportCategoryOptions
+} from '@/utils/dict'
+import {
+  isDemandOrder,
+  orderOfferConditionText,
+  orderSourceLabel,
+  orderTargetCover,
+  orderTargetPath,
+  orderTargetTitle
+} from '@/utils/order'
 import { formatDateTime, formatPrice, remainText } from '@/utils/format'
 import EmptyState from '@/components/EmptyState.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -501,6 +652,11 @@ interface HandoverForm {
   handoverTime: string | null
   area: string
   note: string
+}
+
+interface ReportForm {
+  category: string
+  description: string
 }
 
 const route = useRoute()
@@ -531,6 +687,10 @@ const handoverForm = reactive<HandoverForm>({
   note: ''
 })
 
+const reportVisible = ref(false)
+const reportSubmitting = ref(false)
+const reportForm = reactive<ReportForm>({ category: '', description: '' })
+
 const reviewSectionRef = ref<HTMLElement | null>(null)
 const reviewForm = reactive({ rating: 0, content: '' })
 const reviewSubmitting = ref(false)
@@ -545,10 +705,34 @@ const handoverLogs = ref<HandoverLogVO[]>([])
 let detailSeq = 0
 let logsSeq = 0
 
+const isDemand = computed(() => isDemandOrder(order.value))
+const sourceLabel = computed(() => orderSourceLabel(order.value))
+const acceptedLabel = computed(() => (isDemand.value ? '买家接受于' : '卖家接受于'))
+
 const remainingText = computed(() => {
   void clock.value
-  if (order.value?.status !== 'PENDING_SELLER') return ''
-  return remainText(order.value?.expireAt) || '等待卖家确认'
+  const current = order.value
+  if (!current) return ''
+  if (current.status === 'PENDING_BUYER') {
+    return remainText(current.expireAt) || '等待买家确认'
+  }
+  if (current.status === 'PENDING_SELLER') {
+    return remainText(current.expireAt) || '等待卖家确认'
+  }
+  return ''
+})
+
+const pendingBuyerTitle = computed(() =>
+  order.value?.myRole === 'BUYER' ? '等待你确认报价' : '等待买家确认报价'
+)
+
+const pendingBuyerDescription = computed(() => {
+  const current = order.value
+  if (!current) return ''
+  if (current.myRole === 'BUYER') {
+    return `卖家已向你提出报价，请在 ${formatDateTime(current.expireAt)} 前核对报价与物品描述，并选择接受或拒绝；超时后报价会自动失效。`
+  }
+  return `你已向该求购提出报价，买家需在 ${formatDateTime(current.expireAt)} 前确认；超时后报价会自动失效。你也可在操作区主动撤回报价。`
 })
 
 const isClosedAbnormally = computed(() =>
@@ -560,9 +744,16 @@ const showSteps = computed(() => {
   return !isClosedAbnormally.value
 })
 
+const stepTitles = computed(() =>
+  isDemand.value
+    ? ['卖家报价', '买家确认', '双方确认', '完成']
+    : ['提交请求', '卖家接受', '双方确认', '完成']
+)
+
 const activeStep = computed(() => {
   switch (order.value?.status) {
     case 'PENDING_SELLER':
+    case 'PENDING_BUYER':
       return 1
     case 'DELIVERING':
     case 'BUYER_CONFIRMED':
@@ -582,9 +773,18 @@ const processStatus = computed<'process' | 'success'>(() =>
 const stepDescriptions = computed<string[]>(() => {
   const current = order.value
   if (!current) return ['', '', '', '']
+  const demand = isDemandOrder(current)
   return [
-    `已于 ${formatDateTime(current.createdAt)} 提交请求`,
-    current.acceptedAt ? `卖家已于 ${formatDateTime(current.acceptedAt)} 接受` : '等待卖家确认',
+    demand
+      ? `卖家已于 ${formatDateTime(current.createdAt)} 提交报价`
+      : `已于 ${formatDateTime(current.createdAt)} 提交请求`,
+    current.acceptedAt
+      ? demand
+        ? `买家已于 ${formatDateTime(current.acceptedAt)} 接受报价`
+        : `卖家已于 ${formatDateTime(current.acceptedAt)} 接受`
+      : demand
+        ? '等待买家确认报价'
+        : '等待卖家确认',
     confirmationDescription(current),
     current.completedAt ? `完成于 ${formatDateTime(current.completedAt)}` : '双方确认后完成'
   ]
@@ -593,21 +793,27 @@ const stepDescriptions = computed<string[]>(() => {
 const abnormalInfo = computed<AbnormalInfo | null>(() => {
   const current = order.value
   if (!current) return null
+  const demand = isDemandOrder(current)
   if (current.status === 'CANCELLED') {
     const detail = [current.cancelTypeText, current.cancelReason].filter(Boolean).join('：')
     return {
       type: 'info',
       title: '订单已取消',
-      description: detail || '该订单已取消，商品已恢复可售状态。'
+      description:
+        detail ||
+        (demand
+          ? '该求购订单已取消，求购状态以服务端处理结果为准。'
+          : '该订单已取消，商品已恢复可售状态。')
     }
   }
   if (current.status === 'DISPUTE') {
+    const subject = demand ? '该求购' : '商品'
     return {
       type: 'error',
       title: '订单争议中',
       description: current.disputeReason
-        ? `争议原因：${current.disputeReason}。商品将保持锁定，等待平台管理员处理。`
-        : '该订单已进入争议处理，商品保持锁定，等待平台管理员处理。'
+        ? `争议原因：${current.disputeReason}。${subject}将保持锁定，等待平台管理员处理。`
+        : `该订单已进入争议处理，${subject}保持锁定，等待平台管理员处理。`
     }
   }
   if (current.status === 'MANAGEMENT_CLOSED') {
@@ -641,12 +847,37 @@ const areaOptions = computed(() => {
   return Array.from(result)
 })
 
+const offerImages = computed<string[]>(() => {
+  const list = order.value?.offerImages ?? []
+  return list.filter((image): image is string => typeof image === 'string' && image.length > 0)
+})
+
+const isWithdrawAction = computed(
+  () =>
+    reasonAction.value === 'cancel' &&
+    !!order.value &&
+    order.value.sourceType === 'DEMAND' &&
+    order.value.status === 'PENDING_BUYER' &&
+    order.value.myRole === 'SELLER'
+)
+
+const isDemandQuotePending = computed(
+  () =>
+    !!order.value &&
+    order.value.sourceType === 'DEMAND' &&
+    order.value.status === 'PENDING_BUYER'
+)
+
+const acceptActionLabel = computed(() => (isDemandQuotePending.value ? '接受报价' : '接受请求'))
+const rejectActionLabel = computed(() => (isDemandQuotePending.value ? '拒绝报价' : '拒绝请求'))
+const cancelActionLabel = computed(() => (isWithdrawAction.value ? '撤回报价' : '取消订单'))
+
 const reasonDialogTitle = computed(() => {
   switch (reasonAction.value) {
     case 'reject':
-      return '拒绝购买请求'
+      return isDemandQuotePending.value ? '拒绝求购报价' : '拒绝购买请求'
     case 'cancel':
-      return '取消订单'
+      return isWithdrawAction.value ? '撤回报价' : '取消订单'
     default:
       return '提交争议'
   }
@@ -655,22 +886,39 @@ const reasonDialogTitle = computed(() => {
 const reasonDialogHint = computed(() => {
   switch (reasonAction.value) {
     case 'reject':
+      if (isDemandQuotePending.value) {
+        return '拒绝后该报价请求将被取消，并通知卖家；求购仍开放时其他卖家可以继续报价。请说明拒绝原因。'
+      }
       return '拒绝后该购买请求会取消，商品仍保持可售。请说明拒绝原因。'
     case 'cancel':
+      if (isWithdrawAction.value) {
+        return '撤回后该报价将失效并通知买家；求购仍开放时，你可以重新向求购人提出订单，请说明撤回原因。'
+      }
+      if (isDemand.value) {
+        return order.value?.status === 'DELIVERING'
+          ? '双方都尚未确认交付时可取消订单；取消后求购需求会恢复为求购中，可继续接收卖家报价。'
+          : '取消后该求购订单将关闭，求购状态以服务端处理结果为准。'
+      }
       return order.value?.status === 'PENDING_SELLER'
         ? '取消后该购买请求会失效。若商品无人确认，平台会将商品恢复在售。'
         : '双方都尚未确认交付时可取消订单，取消后商品恢复在售。'
     default:
-      return '提交争议后订单进入争议状态，商品保持锁定，请说明具体情况并等待平台处理。'
+      return isDemand.value
+        ? '提交争议后订单进入争议状态，相关求购保持锁定，请说明具体情况并等待平台处理。'
+        : '提交争议后订单进入争议状态，商品保持锁定，请说明具体情况并等待平台处理。'
   }
 })
 
 const reasonPlaceholder = computed(() => {
   switch (reasonAction.value) {
     case 'reject':
-      return '请填写拒绝原因（2-200 字）'
+      return isDemandQuotePending.value
+        ? '请填写拒绝报价的原因（2-200 字）'
+        : '请填写拒绝原因（2-200 字）'
     case 'cancel':
-      return '请填写取消原因，或选择上方常用原因'
+      return isWithdrawAction.value
+        ? '请填写撤回报价的原因（2-200 字）'
+        : '请填写取消原因，或选择上方常用原因'
     default:
       return '请描述争议原因与经过（2-200 字）'
   }
@@ -679,13 +927,59 @@ const reasonPlaceholder = computed(() => {
 const reasonConfirmText = computed(() => {
   switch (reasonAction.value) {
     case 'reject':
-      return '确认拒绝'
+      return isDemandQuotePending.value ? '确认拒绝报价' : '确认拒绝'
     case 'cancel':
-      return '确认取消'
+      return isWithdrawAction.value ? '确认撤回' : '确认取消'
     default:
       return '确认提交争议'
   }
 })
+
+const confirmDescription = computed(() =>
+  isDemand.value
+    ? '请确认你已当面验货并完成实物交付。双方都确认后，订单将标记为「已完成」，该求购将标记为「已满足」。'
+    : '请确认你已当面验货并完成实物交付。双方都确认后，订单将标记为「已完成」，商品标记为「已售出」。'
+)
+
+/** ORDER 举报仅对「求购订单 + 买家（求购人）」开放；其他情况举报对方用户 */
+const canReportOrder = computed(() => isDemand.value && order.value?.myRole === 'BUYER')
+const reportActionLabel = computed(() => {
+  if (canReportOrder.value) return '举报订单'
+  return order.value?.myRole === 'BUYER' ? '举报卖家' : '举报买家'
+})
+const reportTargetType = computed<ReportTargetType>(() =>
+  canReportOrder.value ? 'ORDER' : 'USER'
+)
+const reportTargetId = computed<number | null>(() => {
+  const current = order.value
+  if (!current) return null
+  if (canReportOrder.value) return current.id
+  return current.myRole === 'BUYER' ? current.seller.id : current.buyer.id
+})
+const reportTargetName = computed(() => {
+  const current = order.value
+  if (!current) return ''
+  return current.myRole === 'BUYER' ? current.seller.nickname : current.buyer.nickname
+})
+const reportDialogTitle = computed(() => (canReportOrder.value ? '举报订单' : '举报用户'))
+const reportTargetDescription = computed(() => {
+  const current = order.value
+  if (!current) return ''
+  if (reportTargetType.value === 'ORDER') {
+    return `举报对象：订单 ${current.orderNo}（${orderTargetTitle(current)}）`
+  }
+  return `举报对象：${reportTargetName.value}（${current.myRole === 'BUYER' ? '卖家' : '买家'}）`
+})
+const reportPlaceholder = computed(() =>
+  reportTargetType.value === 'ORDER'
+    ? '请描述卖家的违规情况，例如虚假报价、货不对板、诱导私下交易或欺诈等。'
+    : '请描述对方的违规情况，例如辱骂骚扰、虚假信息、恶意交易或欺诈等。'
+)
+const reportHint = computed(() =>
+  reportTargetType.value === 'ORDER'
+    ? '举报成立后，平台会自动处理关联订单：待确认订单取消，已接受未终结的订单转入争议处理。请如实填写举报内容。'
+    : '平台会根据举报内容进行核实。请勿恶意举报，举报信息仅用于平台处理与反馈。'
+)
 
 function parseOrderId(value: string | string[]): number | null {
   const raw = Array.isArray(value) ? value[0] : value
@@ -723,6 +1017,10 @@ async function loadOrder(silent = false): Promise<void> {
     reasonDialogVisible.value = false
     confirmDialogVisible.value = false
     handoverDialogVisible.value = false
+    reportVisible.value = false
+    reportSubmitting.value = false
+    reportForm.category = ''
+    reportForm.description = ''
     reviewForm.rating = 0
     reviewForm.content = ''
     resetLogs()
@@ -750,14 +1048,17 @@ async function loadOrder(silent = false): Promise<void> {
 async function handleAccept(): Promise<void> {
   const current = order.value
   if (!current || actionLoading.value) return
+  const demandQuote = current.sourceType === 'DEMAND' && current.status === 'PENDING_BUYER'
 
   try {
     await ElMessageBox.confirm(
-      '接受后商品会被锁定，同一商品的其他待确认请求将自动取消。请与买家约定交付时间与地点，并完成线下交易。',
-      '接受购买请求',
+      demandQuote
+        ? '接受后该报价订单将进入交付阶段，同一求购的其他待确认报价将自动取消。请与卖家约定交付时间与地点，并完成线下交易。'
+        : '接受后商品会被锁定，同一商品的其他待确认请求将自动取消。请与买家约定交付时间与地点，并完成线下交易。',
+      demandQuote ? '接受求购报价' : '接受购买请求',
       {
         type: 'warning',
-        confirmButtonText: '确认接受',
+        confirmButtonText: demandQuote ? '确认接受报价' : '确认接受',
         cancelButtonText: '再想想'
       }
     )
@@ -768,7 +1069,9 @@ async function handleAccept(): Promise<void> {
   actionLoading.value = 'accept'
   try {
     await orderApi.accept(current.id)
-    ElMessage.success('已接受请求，请与买家约定交付')
+    ElMessage.success(
+      demandQuote ? '已接受该求购报价，请与卖家约定交付' : '已接受请求，请与买家约定交付'
+    )
     await loadOrder(true)
   } catch {
     /* 拦截器已统一提示，保持当前订单状态 */
@@ -797,14 +1100,16 @@ async function submitReason(): Promise<void> {
     return
   }
 
+  const demandQuote = current.sourceType === 'DEMAND' && current.status === 'PENDING_BUYER'
+  const withdraw = isWithdrawAction.value
   reasonSubmitting.value = true
   try {
     if (reasonAction.value === 'reject') {
       await orderApi.reject(current.id, reason)
-      ElMessage.success('已拒绝该购买请求')
+      ElMessage.success(demandQuote ? '已拒绝该求购报价' : '已拒绝该购买请求')
     } else if (reasonAction.value === 'cancel') {
       await orderApi.cancel(current.id, reason)
-      ElMessage.success('订单已取消')
+      ElMessage.success(withdraw ? '报价已撤回' : '订单已取消')
     } else {
       await orderApi.dispute(current.id, reason)
       ElMessage.success('争议已提交，平台会尽快处理')
@@ -926,6 +1231,48 @@ async function submitReview(): Promise<void> {
   }
 }
 
+function openReportDialog(): void {
+  if (!order.value) return
+  reportForm.category = ''
+  reportForm.description = ''
+  reportVisible.value = true
+}
+
+async function submitReport(): Promise<void> {
+  const current = order.value
+  if (!current || reportSubmitting.value) return
+  const targetId = reportTargetId.value
+  if (targetId === null) {
+    ElMessage.warning('举报对象不存在，请刷新后重试')
+    return
+  }
+  const description = reportForm.description.trim()
+  if (!reportForm.category) {
+    ElMessage.warning('请选择举报类别')
+    return
+  }
+  if (description.length < 5) {
+    ElMessage.warning('请填写至少 5 个字的举报说明')
+    return
+  }
+
+  reportSubmitting.value = true
+  try {
+    await reportApi.create({
+      targetType: reportTargetType.value,
+      targetId,
+      category: reportForm.category,
+      description
+    })
+    reportVisible.value = false
+    ElMessage.success('举报已提交，平台会尽快核实处理')
+  } catch {
+    /* 拦截器已统一提示，保持弹窗与输入内容 */
+  } finally {
+    reportSubmitting.value = false
+  }
+}
+
 async function loadHandoverLogs(): Promise<void> {
   const current = order.value
   if (!current || logsLoading.value) return
@@ -1042,6 +1389,19 @@ onUnmounted(() => {
   margin-top: 2px;
 }
 
+.order-status-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.order-status-group .order-status {
+  margin-top: 0;
+}
+
 .status-alert {
   margin-top: 16px;
   border-radius: 10px;
@@ -1115,6 +1475,87 @@ onUnmounted(() => {
   color: #d9480f;
   font-size: 19px;
   font-weight: 700;
+}
+
+.offer-card .section-title {
+  margin-bottom: 14px;
+}
+
+.offer-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.offer-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: #fff8ea;
+  border: 1px solid #f5e6cf;
+  min-width: 0;
+}
+
+.offer-label {
+  font-size: 11px;
+  color: var(--ink-500);
+}
+
+.offer-field strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-900);
+  word-break: break-word;
+}
+
+.offer-field .offer-price {
+  color: #d9480f;
+  font-size: 19px;
+  font-weight: 700;
+  font-family: 'DIN Alternate', 'Helvetica Neue', Arial, sans-serif;
+}
+
+.offer-description {
+  margin-top: 12px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--brand-50);
+}
+
+.offer-description p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.75;
+  color: var(--ink-700);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.offer-images {
+  margin-top: 12px;
+}
+
+.offer-image-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+}
+
+.offer-image {
+  width: 78px;
+  height: 78px;
+  border-radius: 9px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--brand-50);
+  cursor: zoom-in;
+}
+
+.offer-image .thumb-fallback {
+  background: var(--brand-50);
 }
 
 .parties-card .section-title {
@@ -1389,6 +1830,22 @@ onUnmounted(() => {
   flex-shrink: 0;
 }
 
+.report-entry {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+
+.report-entry .el-button {
+  padding-left: 0;
+  height: auto;
+}
+
+.report-entry p {
+  margin: 2px 0 0;
+  line-height: 1.6;
+}
+
 .logs-card {
   padding: 0;
   overflow: hidden;
@@ -1518,6 +1975,45 @@ onUnmounted(() => {
   color: var(--ink-700);
 }
 
+.report-target-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #fff5f3;
+  border: 1px solid #f8dcd6;
+  color: var(--el-color-danger);
+}
+
+.report-target-summary > .el-icon {
+  margin-top: 3px;
+  flex-shrink: 0;
+  font-size: 16px;
+}
+
+.report-target-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.report-target-main strong {
+  font-size: 13px;
+}
+
+.report-target-main .muted {
+  color: var(--ink-500);
+  line-height: 1.6;
+  word-break: break-word;
+}
+
+.report-form {
+  margin-top: 2px;
+}
+
 .full-width {
   width: 100%;
 }
@@ -1542,6 +2038,10 @@ onUnmounted(() => {
   .order-title-row {
     flex-direction: column;
     gap: 8px;
+  }
+
+  .order-status-group {
+    align-self: flex-start;
   }
 
   .order-title {
@@ -1580,6 +2080,10 @@ onUnmounted(() => {
 
   .action-list {
     flex-direction: column;
+  }
+
+  .offer-grid {
+    grid-template-columns: 1fr;
   }
 
   .review-head {

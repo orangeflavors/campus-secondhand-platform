@@ -31,7 +31,21 @@ public interface OrderMapper {
 
     List<TradeOrder> listByUser(@Param("userId") Long userId,
                                 @Param("role") String role,
-                                @Param("status") String status);
+                                @Param("status") String status,
+                                @Param("source") String source);
+
+    TradeOrder findActiveByDemand(Long demandId);
+
+    TradeOrder findPendingByDemandAndSeller(@Param("demandId") Long demandId, @Param("sellerId") Long sellerId);
+
+    List<TradeOrder> findOtherPendingByDemandForUpdate(@Param("demandId") Long demandId,
+                                                       @Param("excludeId") Long excludeId);
+
+    List<TradeOrder> findPendingByDemandForUpdate(Long demandId);
+
+    long countPendingByDemand(Long demandId);
+
+    long countByDemand(Long demandId);
 
     List<TradeOrder> listDisputes(@Param("offset") int offset, @Param("size") int size);
 
@@ -48,6 +62,10 @@ public interface OrderMapper {
     long countCancelledBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     long countActive();
+
+    long countDemandCreatedBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    long countDemandCompletedBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
     long countCompletedBySeller(Long sellerId);
 

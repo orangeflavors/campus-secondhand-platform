@@ -558,7 +558,7 @@ async function handleConsult(): Promise<void> {
   if (!current || consultLoading.value) return
   consultLoading.value = true
   try {
-    const conversation = await conversationApi.create(current.id)
+    const conversation = await conversationApi.createForItem(current.id)
     await router.push({ path: '/messages', query: { conversation: String(conversation.id) } })
   } catch {
     /* 拦截器已统一提示 */
@@ -660,8 +660,8 @@ async function submitReport(): Promise<void> {
     ElMessage.warning('请选择举报类别')
     return
   }
-  if (description.length < 2) {
-    ElMessage.warning('请填写至少 2 个字的举报说明')
+  if (description.length < 5) {
+    ElMessage.warning('请填写至少 5 个字的举报说明')
     return
   }
 

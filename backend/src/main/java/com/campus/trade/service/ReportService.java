@@ -10,17 +10,24 @@ import com.campus.trade.dto.ReportDtos;
 import com.campus.trade.entity.Item;
 import com.campus.trade.entity.Message;
 import com.campus.trade.entity.ModerationAction;
+import com.campus.trade.entity.OfferImage;
 import com.campus.trade.entity.Report;
+import com.campus.trade.entity.TradeOrder;
 import com.campus.trade.entity.User;
+import com.campus.trade.entity.WantedPost;
 import com.campus.trade.mapper.ItemMapper;
 import com.campus.trade.mapper.MessageMapper;
 import com.campus.trade.mapper.ModerationActionMapper;
+import com.campus.trade.mapper.OfferImageMapper;
+import com.campus.trade.mapper.OrderMapper;
 import com.campus.trade.mapper.ReportMapper;
 import com.campus.trade.mapper.UserMapper;
+import com.campus.trade.mapper.WantedMapper;
 import com.campus.trade.vo.MyDispositionVO;
 import com.campus.trade.vo.ReportVO;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,8 +54,13 @@ public class ReportService {
     private final UserMapper userMapper;
     private final ItemMapper itemMapper;
     private final MessageMapper messageMapper;
+    private final WantedMapper wantedMapper;
+    private final OrderMapper orderMapper;
+    private final OfferImageMapper offerImageMapper;
     private final ModerationActionMapper moderationActionMapper;
     private final ItemService itemService;
+    private final WantedService wantedService;
+    private final OrderService orderService;
     private final SanctionService sanctionService;
     private final NotificationService notificationService;
     private final AuditService auditService;
@@ -56,6 +68,8 @@ public class ReportService {
 
     private static final Map<String, String> TARGET_TEXT = Map.of(
             TradeConst.REPORT_TARGET_ITEM, "商品",
+            TradeConst.REPORT_TARGET_DEMAND, "求购需求",
+            TradeConst.REPORT_TARGET_ORDER, "求购订单",
             TradeConst.REPORT_TARGET_USER, "用户",
             TradeConst.REPORT_TARGET_MESSAGE, "消息"
     );
@@ -145,7 +159,18 @@ public class ReportService {
             Item item = itemMapper.findById(report.getTargetId());
             isItemOwner = item != null && item.getSellerId().equals(userId);
         }
-        if (!isTargetUser && !isItemOwner) {
+        boolean isDemandOwner = false;
+        if (TradeConst.REPORT_TARGET_DEMAND.equals(report.getTargetType())) {
+            WantedPost wanted = wantedMapper.findById(report.getTargetId());
+            isDemandOwner = wanted != null && wanted.getBuyerId().equals(userId);
+        }
+        boolean isOrderSeller = false;
+        if (TradeConst.REPORT_TARGET_ORDER.equals(report.getTargetType())) {
+            TradeOrder order = orderMapper.findById(report.getTargetId());
+            isOrderSeller = order != null && TradeConst.ORDER_SOURCE_DEMAND.equals(order.getSourceType())
+                    && order.getSellerId().equals(userId);
+        }
+        if (!isTargetUser && !isItemOwner && !isDemandOwner && !isOrderSeller) {
             throw BizException.forbidden("只有被处置方可以提交申诉");
         }
         report.setStatus(TradeConst.REPORT_PENDING_APPEAL);
@@ -311,6 +336,10 @@ public class ReportService {
                     content.append("相关处置已撤销；如仍有其他生效处置，账户状态保持不变。");
                 } else if (TradeConst.REPORT_TARGET_ITEM.equals(report.getTargetType())) {
                     content.append("商品已解除违规状态并转为已下架，可重新编辑后提交审核；如有关联订单仍在争议中，请等待管理员继续处理。");
+                } else if (TradeConst.REPORT_TARGET_DEMAND.equals(report.getTargetType())) {
+                    content.append("求购需求已解除违规状态并转为已下架，可重新编辑后提交审核；如有关联订单仍在争议中，请等待管理员继续处理。");
+                } else if (TradeConst.REPORT_TARGET_ORDER.equals(report.getTargetType())) {
+                    content.append("相关订单处置已撤销；已取消的订单不会自动恢复，处于争议中的订单请等待管理员继续处理。");
                 }
             }
             notificationService.send(sanctionedUser.getId(), TradeConst.NOTIFY_ACCOUNT, "申诉复核结果",
@@ -335,6 +364,22 @@ public class ReportService {
                         "申诉复核撤销违规下架：" + reviewReason,
                         TradeConst.ITEM_VIOLATED, TradeConst.ITEM_OFF_SHELF);
             }
+            return;
+        }
+        if (TradeConst.REPORT_TARGET_DEMAND.equals(report.getTargetType())) {
+            WantedPost wanted = wantedMapper.findByIdForUpdate(report.getTargetId());
+            if (wanted != null && TradeConst.WANT_VIOLATED.equals(wanted.getStatus())) {
+                wantedMapper.updateStatus(wanted.getId(), TradeConst.WANT_OFF_SHELF, null, adminId, now, null);
+                auditService.log("WANT_TAKEDOWN_REVOKED", "WANT", wanted.getId(),
+                        "申诉复核撤销违规下架：" + reviewReason,
+                        TradeConst.WANT_VIOLATED, TradeConst.WANT_OFF_SHELF);
+            }
+            return;
+        }
+        if (TradeConst.REPORT_TARGET_ORDER.equals(report.getTargetType())) {
+            // 订单处置的撤销只纠正举报结论与处置记录，不自动复活已取消订单或自动结束争议。
+            auditService.log("ORDER_DISPOSITION_REVOKED", "ORDER", report.getTargetId(),
+                    "申诉复核撤销订单举报处置：" + reviewReason, TradeConst.REPORT_UPHELD, report.getStatus());
             return;
         }
         if (!TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
@@ -390,6 +435,14 @@ public class ReportService {
             Item item = itemMapper.findById(report.getTargetId());
             return item == null ? null : userMapper.findById(item.getSellerId());
         }
+        if (TradeConst.REPORT_TARGET_DEMAND.equals(report.getTargetType())) {
+            WantedPost wanted = wantedMapper.findById(report.getTargetId());
+            return wanted == null ? null : userMapper.findById(wanted.getBuyerId());
+        }
+        if (TradeConst.REPORT_TARGET_ORDER.equals(report.getTargetType())) {
+            TradeOrder order = orderMapper.findById(report.getTargetId());
+            return order == null ? null : userMapper.findById(order.getSellerId());
+        }
         return null;
     }
 
@@ -437,6 +490,25 @@ public class ReportService {
             itemService.takedown(item.getId(), "举报成立：" + request.reason().trim(), request.ruleBasis(),
                     adminId, report.getId());
             return "违规下架商品《" + item.getTitle() + "》";
+        }
+        if (TradeConst.REPORT_TARGET_DEMAND.equals(report.getTargetType())) {
+            if (actionType != null && !actionType.isBlank() && !TradeConst.ACTION_TAKEDOWN.equals(actionType)) {
+                throw BizException.badRequest("求购需求举报只能执行违规下架");
+            }
+            WantedPost wanted = wantedMapper.findById(report.getTargetId());
+            if (wanted == null) {
+                return "求购需求已不存在，未执行下架";
+            }
+            if (TradeConst.WANT_VIOLATED.equals(wanted.getStatus())) {
+                return "求购需求已处于违规下架状态";
+            }
+            wantedService.takedown(wanted.getId(), "举报成立：" + request.reason().trim(), request.ruleBasis(),
+                    adminId, report.getId());
+            return "违规下架求购需求《" + wanted.getTitle() + "》";
+        }
+        if (TradeConst.REPORT_TARGET_ORDER.equals(report.getTargetType())) {
+            return orderService.handleOrderComplaint(report.getTargetId(), "举报成立：" + request.reason().trim(),
+                    request.ruleBasis(), adminId, report.getId());
         }
         if (TradeConst.REPORT_TARGET_USER.equals(report.getTargetType())) {
             String type = (actionType == null || actionType.isBlank()) ? TradeConst.ACTION_WARN : actionType;
@@ -495,6 +567,51 @@ public class ReportService {
                 node.put("sellerId", item.getSellerId());
                 node.put("summary", "商品：" + item.getTitle() + "（¥" + item.getPrice().toPlainString()
                         + "，" + TradeConst.itemStatusText(item.getStatus()) + "）");
+            } else if (TradeConst.REPORT_TARGET_DEMAND.equals(targetType)) {
+                WantedPost wanted = wantedMapper.findById(targetId);
+                if (wanted == null) {
+                    throw BizException.notFound("被举报的求购需求不存在");
+                }
+                if (!TradeConst.WANT_PUBLIC_STATUSES.contains(wanted.getStatus())
+                        && !wanted.getBuyerId().equals(reporterId)) {
+                    throw BizException.notFound("被举报的求购需求不存在");
+                }
+                node.put("demandId", wanted.getId());
+                node.put("title", wanted.getTitle());
+                node.put("budgetMax", wanted.getBudgetMax().toPlainString());
+                node.put("status", wanted.getStatus());
+                node.put("buyerId", wanted.getBuyerId());
+                node.put("summary", "求购需求：" + wanted.getTitle() + "（预算 ¥" + wanted.getBudgetMax().toPlainString()
+                        + "，" + TradeConst.wantStatusText(wanted.getStatus()) + "）");
+            } else if (TradeConst.REPORT_TARGET_ORDER.equals(targetType)) {
+                TradeOrder order = orderMapper.findById(targetId);
+                if (order == null) {
+                    throw BizException.notFound("被举报的订单不存在");
+                }
+                if (!TradeConst.ORDER_SOURCE_DEMAND.equals(order.getSourceType())) {
+                    throw BizException.badRequest("仅求购需求中卖家提出的订单支持以订单为对象举报");
+                }
+                if (order.getSellerId().equals(reporterId)) {
+                    throw BizException.badRequest("不能举报自己提出的订单");
+                }
+                if (!order.getBuyerId().equals(reporterId)) {
+                    throw BizException.forbidden("只有订单参与方可以举报该订单");
+                }
+                node.put("orderId", order.getId());
+                node.put("orderNo", order.getOrderNo());
+                node.put("demandId", order.getDemandId());
+                node.put("title", order.getSourceTitle());
+                node.put("offerPrice", order.getOfferPrice() == null ? "" : order.getOfferPrice().toPlainString());
+                node.put("offerCondition", order.getOfferCondition());
+                node.put("offerDescription", order.getOfferDescription());
+                node.put("buyerId", order.getBuyerId());
+                node.put("sellerId", order.getSellerId());
+                ArrayNode imageArray = node.putArray("offerImages");
+                for (OfferImage image : offerImageMapper.findByOrderIds(List.of(order.getId()))) {
+                    imageArray.add(image.getUrl());
+                }
+                node.put("summary", "求购订单：" + order.getSourceTitle() + "（报价 ¥"
+                        + (order.getOfferPrice() == null ? "面议" : order.getOfferPrice().toPlainString()) + "）");
             } else if (TradeConst.REPORT_TARGET_USER.equals(targetType)) {
                 User user = userMapper.findById(targetId);
                 if (user == null) {
@@ -506,7 +623,7 @@ public class ReportService {
                 node.put("userId", user.getId());
                 node.put("nickname", user.getNickname());
                 node.put("summary", "用户：" + user.getNickname());
-            } else {
+            } else if (TradeConst.REPORT_TARGET_MESSAGE.equals(targetType)) {
                 Message message = messageMapper.findById(targetId);
                 if (message == null) {
                     throw BizException.notFound("被举报的消息不存在");
@@ -519,6 +636,8 @@ public class ReportService {
                         ? message.getContent().substring(0, 30) + "…"
                         : message.getContent();
                 node.put("summary", "消息：" + preview);
+            } else {
+                throw BizException.badRequest("举报对象类型不合法");
             }
             return objectMapper.writeValueAsString(node);
         } catch (BizException ex) {

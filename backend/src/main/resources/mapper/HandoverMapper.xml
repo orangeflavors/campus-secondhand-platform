@@ -37,6 +37,18 @@
         WHERE order_id = #{orderId}
     </update>
 
+    <update id="confirmBuyer">
+        UPDATE handover_record
+        SET buyer_confirmed_at = #{confirmedAt}, updated_at = NOW()
+        WHERE order_id = #{orderId}
+    </update>
+
+    <update id="confirmSeller">
+        UPDATE handover_record
+        SET seller_confirmed_at = #{confirmedAt}, updated_at = NOW()
+        WHERE order_id = #{orderId}
+    </update>
+
     <insert id="insertLog" useGeneratedKeys="true" keyProperty="id">
         INSERT INTO handover_log (order_id, changed_by, summary)
         VALUES (#{orderId}, #{changedBy}, #{summary})

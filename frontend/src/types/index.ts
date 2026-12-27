@@ -29,8 +29,18 @@ export type ItemStatus =
   | 'SOLD'
   | 'OFF_SHELF'
   | 'VIOLATED'
+export type WantStatus =
+  | 'DRAFT'
+  | 'PENDING'
+  | 'REJECTED'
+  | 'OPEN'
+  | 'IN_PROGRESS'
+  | 'FULFILLED'
+  | 'OFF_SHELF'
+  | 'VIOLATED'
 export type OrderStatus =
   | 'PENDING_SELLER'
+  | 'PENDING_BUYER'
   | 'DELIVERING'
   | 'BUYER_CONFIRMED'
   | 'SELLER_CONFIRMED'
@@ -38,7 +48,16 @@ export type OrderStatus =
   | 'CANCELLED'
   | 'DISPUTE'
   | 'MANAGEMENT_CLOSED'
-export type CancelType = 'BUYER_CANCEL' | 'SELLER_REJECT' | 'TIMEOUT' | 'NOT_SELECTED' | 'ADMIN_CLOSE'
+export type CancelType =
+  | 'BUYER_CANCEL'
+  | 'SELLER_REJECT'
+  | 'TIMEOUT'
+  | 'NOT_SELECTED'
+  | 'ADMIN_CLOSE'
+  | 'BUYER_REJECT'
+  | 'SELLER_WITHDRAW'
+  | 'SELLER_CANCEL'
+  | 'DEMAND_CLOSED'
 export type ReportStatus =
   | 'SUBMITTED'
   | 'PROCESSING'
@@ -47,10 +66,10 @@ export type ReportStatus =
   | 'REJECTED'
   | 'PENDING_APPEAL'
   | 'CLOSED'
-export type ReportTargetType = 'ITEM' | 'USER' | 'MESSAGE'
+export type ReportTargetType = 'ITEM' | 'USER' | 'MESSAGE' | 'DEMAND' | 'ORDER'
 export type AppealOutcome = 'MAINTAINED' | 'REVOKED' | 'CLOSED'
 export type ModerationActionType = 'TAKEDOWN' | 'WARN' | 'LIMIT' | 'BAN' | 'UNBAN'
-export type NotificationType = 'ITEM' | 'ORDER' | 'REPORT' | 'REVIEW' | 'ACCOUNT' | 'SYSTEM'
+export type NotificationType = 'ITEM' | 'WANT' | 'ORDER' | 'REPORT' | 'REVIEW' | 'ACCOUNT' | 'SYSTEM'
 
 /* ------------------------------ 用户相关 ------------------------------ */
 
@@ -215,7 +234,75 @@ export interface FavoriteStateVO {
   count: number
 }
 
+/* ------------------------------ 求购 ------------------------------ */
+
+export interface WantedCardVO {
+  id: number
+  title: string
+  coverUrl?: string | null
+  categoryId: number
+  categoryName: string
+  budgetMax: number
+  acceptableCondition: string
+  conditionText: string
+  handoverArea: string
+  status: WantStatus
+  statusText: string
+  buyerId: number
+  buyerNickname: string
+  buyerAuthStatus: AuthStatus
+  listedAt?: string | null
+  createdAt: string
+}
+
+export interface WantedDetailVO extends WantedCardVO {
+  description: string
+  images: string[]
+  isOwner: boolean
+  canOffer: boolean
+  cannotOfferReason?: string | null
+  rejectReason?: string | null
+  buyer: PublicProfileVO
+  riskNotice: string
+  activeOrderId?: number | null
+  proposalCount: number
+  myPendingOrderId?: number | null
+}
+
+export interface WantedSearchParams {
+  keyword?: string
+  categoryId?: number
+  minBudget?: number
+  maxBudget?: number
+  condition?: ItemCondition | ''
+  area?: string
+  sort?: 'latest' | 'budget_asc' | 'budget_desc'
+  page?: number
+  size?: number
+}
+
+export interface WantedUpsertPayload {
+  title: string
+  categoryId: number | null
+  acceptableCondition: ItemCondition | ''
+  budgetMax: number | null
+  handoverArea: string
+  description: string
+  images: string[]
+}
+
+/** 卖家向求购提出订单（报价）的请求体 */
+export interface WantedOrderPayload {
+  offerPrice: number
+  offerCondition: ItemCondition | ''
+  offerDescription: string
+  offerImages?: string[]
+  remark?: string
+}
+
 /* ------------------------------ 订单 ------------------------------ */
+
+export type OrderSourceType = 'ITEM' | 'DEMAND'
 
 export interface OrderActions {
   canAccept: boolean
@@ -243,6 +330,13 @@ export interface OrderItemBrief {
   price: number
 }
 
+export interface OrderDemandBrief {
+  id: number
+  title: string
+  coverUrl?: string | null
+  budgetMax: number
+}
+
 export interface UserBrief {
   id: number
   nickname: string
@@ -254,7 +348,14 @@ export interface OrderVO {
   orderNo: string
   status: OrderStatus
   statusText: string
-  item: OrderItemBrief
+  sourceType: OrderSourceType
+  item?: OrderItemBrief | null
+  demand?: OrderDemandBrief | null
+  offerPrice?: number | null
+  offerCondition?: string | null
+  offerConditionText?: string | null
+  offerDescription?: string | null
+  offerImages?: string[] | null
   buyer: UserBrief
   seller: UserBrief
   myRole: 'BUYER' | 'SELLER'
@@ -298,12 +399,17 @@ export interface HandoverLogVO {
 
 /* ------------------------------ 咨询 ------------------------------ */
 
+export type ConversationTargetType = 'ITEM' | 'DEMAND'
+
 export interface ConversationVO {
   id: number
-  itemId: number
-  itemTitle: string
-  itemCoverUrl?: string | null
-  itemPrice: number
+  targetType: ConversationTargetType
+  targetId: number
+  targetTitle: string
+  targetCoverUrl?: string | null
+  targetPrice?: number | null
+  /** 兼容旧字段：求购会话可能为 null，页面统一使用 targetType / targetId。 */
+  itemId?: number | null
   otherUserId: number
   otherNickname: string
   otherAvatarUrl?: string | null
@@ -311,6 +417,11 @@ export interface ConversationVO {
   lastMessage?: string | null
   lastMessageAt?: string | null
   createdAt: string
+}
+
+export interface CreateConversationPayload {
+  itemId?: number
+  demandId?: number
 }
 
 export interface MessageVO {
@@ -364,7 +475,7 @@ export interface CreateReportPayload {
 export interface MyDispositionVO {
   id: number
   reportNo: string
-  targetType: 'ITEM' | 'USER'
+  targetType: ReportTargetType
   targetTypeText: string
   targetSummary?: string | null
   category: string
@@ -411,6 +522,30 @@ export interface AdminItemVO {
   statusText: string
   rejectReason?: string | null
   description?: string | null
+  createdAt: string
+  auditAt?: string | null
+  listedAt?: string | null
+}
+
+/** 管理端求购列表与审核接口返回对象 */
+export interface AdminWantedVO {
+  id: number
+  title: string
+  coverUrl?: string | null
+  categoryId: number
+  categoryName: string
+  budgetMax: number
+  acceptableCondition: string
+  conditionText: string
+  handoverArea: string
+  buyerId: number
+  buyerNickname: string
+  buyerAuthStatus: AuthStatus
+  status: WantStatus
+  statusText: string
+  rejectReason?: string | null
+  description: string
+  images: string[]
   createdAt: string
   auditAt?: string | null
   listedAt?: string | null
@@ -490,6 +625,16 @@ export interface StatsVO {
     sold: number
     pendingAudit: number
     byCategory: NameCount[]
+  }
+  /** 求购需求独立统计区块，不与商品统计混合 */
+  wants: {
+    published: number
+    open: number
+    inProgress: number
+    fulfilled: number
+    pendingAudit: number
+    proposals: number
+    completionRate: number
   }
   orders: {
     total: number

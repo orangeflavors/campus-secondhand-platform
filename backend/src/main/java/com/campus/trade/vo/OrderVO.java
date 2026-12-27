@@ -13,13 +13,20 @@ import java.util.List;
 public class OrderVO {
     private Long id;
     private String orderNo;
+    private String sourceType;
     private String status;
     private String statusText;
     private ItemBrief item;
+    private DemandBrief demand;
     private UserBrief buyer;
     private UserBrief seller;
     private String myRole;
     private String requestRemark;
+    private BigDecimal offerPrice;
+    private String offerCondition;
+    private String offerConditionText;
+    private String offerDescription;
+    private List<String> offerImages;
     private String cancelType;
     private String cancelTypeText;
     private String cancelReason;
@@ -41,6 +48,14 @@ public class OrderVO {
         private String title;
         private String coverUrl;
         private BigDecimal price;
+    }
+
+    @Data
+    public static class DemandBrief {
+        private Long id;
+        private String title;
+        private String coverUrl;
+        private BigDecimal budgetMax;
     }
 
     @Data

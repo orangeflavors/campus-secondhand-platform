@@ -12,6 +12,7 @@ public class StatsVO {
     private String from;
     private String to;
     private ItemStats items;
+    private WantStats wants;
     private OrderStats orders;
     private ReviewStats reviews;
     private ReportStats reports;
@@ -25,6 +26,17 @@ public class StatsVO {
         private long sold;
         private long pendingAudit;
         private List<NameCount> byCategory;
+    }
+
+    @Data
+    public static class WantStats {
+        private long published;
+        private long open;
+        private long inProgress;
+        private long fulfilled;
+        private long pendingAudit;
+        private long proposals;
+        private double completionRate;
     }
 
     @Data

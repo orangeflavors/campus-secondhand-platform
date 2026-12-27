@@ -93,6 +93,12 @@
                       <template v-if="record.targetType === 'USER'">
                         相关处置已撤销；如仍有其他生效处置，账户状态以实际通知和账户页为准。
                       </template>
+                      <template v-else-if="record.targetType === 'DEMAND'">
+                        相关求购已解除违规状态并转为已下架，可重新编辑后提交审核；如有关联订单仍在争议中，请等待管理员继续处理。
+                      </template>
+                      <template v-else-if="record.targetType === 'ORDER'">
+                        相关订单的处置已撤销，订单状态以实际通知与订单页为准。
+                      </template>
                       <template v-else>
                         商品已解除违规状态并转为已下架，可重新编辑后提交审核；如有关联订单仍在争议中，请等待管理员继续处理。
                       </template>

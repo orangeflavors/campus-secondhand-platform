@@ -3,61 +3,77 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.campus.trade.mapper.ConversationMapper">
 
+    <sql id="conversationColumns">
+        id, target_type, item_id, demand_id, buyer_id, seller_id, last_message_at, created_at
+    </sql>
+
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO conversation (item_id, buyer_id, seller_id, last_message_at)
-        VALUES (#{itemId}, #{buyerId}, #{sellerId}, #{lastMessageAt})
+        INSERT INTO conversation (target_type, item_id, demand_id, buyer_id, seller_id, last_message_at)
+        VALUES (#{targetType}, #{itemId}, #{demandId}, #{buyerId}, #{sellerId}, #{lastMessageAt})
     </insert>
 
     <select id="findById" resultType="com.campus.trade.entity.Conversation">
-        SELECT id, item_id, buyer_id, seller_id, last_message_at, created_at
+        SELECT <include refid="conversationColumns"/>
         FROM conversation WHERE id = #{id}
     </select>
 
     <select id="findByItemAndBuyer" resultType="com.campus.trade.entity.Conversation">
-        SELECT id, item_id, buyer_id, seller_id, last_message_at, created_at
+        SELECT <include refid="conversationColumns"/>
         FROM conversation
-        WHERE item_id = #{itemId} AND buyer_id = #{buyerId}
+        WHERE target_type = 'ITEM' AND item_id = #{itemId} AND buyer_id = #{buyerId}
         LIMIT 1
     </select>
 
-    <select id="listByUser" resultType="com.campus.trade.vo.ConversationVO">
+    <select id="findByDemandAndSeller" resultType="com.campus.trade.entity.Conversation">
+        SELECT <include refid="conversationColumns"/>
+        FROM conversation
+        WHERE target_type = 'DEMAND' AND demand_id = #{demandId} AND seller_id = #{sellerId}
+        LIMIT 1
+    </select>
+
+    <select id="countByDemand" resultType="long">
+        SELECT COUNT(*) FROM conversation
+        WHERE target_type = 'DEMAND' AND demand_id = #{demandId}
+    </select>
+
+    <sql id="conversationVOSelect">
         SELECT c.id,
+               c.target_type,
+               CASE WHEN c.target_type = 'DEMAND' THEN c.demand_id ELSE c.item_id END AS target_id,
+               COALESCE(i.title, w.title) AS target_title,
+               COALESCE(
+                   (SELECT img.url FROM item_image img WHERE img.item_id = i.id ORDER BY img.sort_no, img.id LIMIT 1),
+                   (SELECT img.url FROM wanted_image img WHERE img.wanted_id = w.id ORDER BY img.sort_no, img.id LIMIT 1)
+               ) AS target_cover_url,
+               COALESCE(i.price, w.budget_max) AS target_price,
                c.item_id,
                i.title AS item_title,
-               (SELECT img.url FROM item_image img WHERE img.item_id = i.id ORDER BY img.sort_no, img.id LIMIT 1) AS item_cover_url,
+               (SELECT img.url FROM item_image img WHERE img.item_id = i.id ORDER BY img.sort_no, img.id LIMIT 1)
+                   AS item_cover_url,
                i.price AS item_price,
                CASE WHEN c.buyer_id = #{userId} THEN c.seller_id ELSE c.buyer_id END AS other_user_id,
                CASE WHEN c.buyer_id = #{userId} THEN su.nickname ELSE bu.nickname END AS other_nickname,
                CASE WHEN c.buyer_id = #{userId} THEN su.avatar_url ELSE bu.avatar_url END AS other_avatar_url,
                CASE WHEN c.buyer_id = #{userId} THEN su.auth_status ELSE bu.auth_status END AS other_auth_status,
-               (SELECT m.content FROM message m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
+               (SELECT m.content FROM message m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1)
+                   AS last_message,
                c.last_message_at,
                c.created_at
         FROM conversation c
-        JOIN item i ON i.id = c.item_id
+        LEFT JOIN item i ON c.target_type = 'ITEM' AND i.id = c.item_id
+        LEFT JOIN wanted_post w ON c.target_type = 'DEMAND' AND w.id = c.demand_id
         JOIN sys_user bu ON bu.id = c.buyer_id
         JOIN sys_user su ON su.id = c.seller_id
+    </sql>
+
+    <select id="listByUser" resultType="com.campus.trade.vo.ConversationVO">
+        <include refid="conversationVOSelect"/>
         WHERE c.buyer_id = #{userId} OR c.seller_id = #{userId}
         ORDER BY COALESCE(c.last_message_at, c.created_at) DESC, c.id DESC
     </select>
 
     <select id="findVOById" resultType="com.campus.trade.vo.ConversationVO">
-        SELECT c.id,
-               c.item_id,
-               i.title AS item_title,
-               (SELECT img.url FROM item_image img WHERE img.item_id = i.id ORDER BY img.sort_no, img.id LIMIT 1) AS item_cover_url,
-               i.price AS item_price,
-               CASE WHEN c.buyer_id = #{userId} THEN c.seller_id ELSE c.buyer_id END AS other_user_id,
-               CASE WHEN c.buyer_id = #{userId} THEN su.nickname ELSE bu.nickname END AS other_nickname,
-               CASE WHEN c.buyer_id = #{userId} THEN su.avatar_url ELSE bu.avatar_url END AS other_avatar_url,
-               CASE WHEN c.buyer_id = #{userId} THEN su.auth_status ELSE bu.auth_status END AS other_auth_status,
-               (SELECT m.content FROM message m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_message,
-               c.last_message_at,
-               c.created_at
-        FROM conversation c
-        JOIN item i ON i.id = c.item_id
-        JOIN sys_user bu ON bu.id = c.buyer_id
-        JOIN sys_user su ON su.id = c.seller_id
+        <include refid="conversationVOSelect"/>
         WHERE c.id = #{id}
     </select>
 

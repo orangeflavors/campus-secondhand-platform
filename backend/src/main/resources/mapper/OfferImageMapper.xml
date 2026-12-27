@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.campus.trade.mapper.OfferImageMapper">
+
+    <insert id="insertBatch">
+        INSERT INTO offer_image (order_id, url, sort_no) VALUES
+        <foreach collection="images" item="img" separator=",">
+            (#{img.orderId}, #{img.url}, #{img.sortNo})
+        </foreach>
+    </insert>
+
+    <select id="findByOrderIds" resultType="com.campus.trade.entity.OfferImage">
+        SELECT id, order_id, url, sort_no, created_at
+        FROM offer_image
+        WHERE order_id IN
+        <foreach collection="orderIds" item="orderId" open="(" separator="," close=")">#{orderId}</foreach>
+        ORDER BY order_id, sort_no, id
+    </select>
+
+</mapper>

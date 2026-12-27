@@ -3,7 +3,7 @@
     <div class="page-head">
       <div class="head-text">
         <h1 class="page-title">运营统计</h1>
-        <p class="page-desc">按时间区间查看平台发布、成交、评价与治理概览。</p>
+        <p class="page-desc">按时间区间查看平台商品、求购、订单、评价与治理概览。</p>
       </div>
       <div class="head-actions">
         <el-date-picker
@@ -52,6 +52,53 @@
             <span class="metric-sub">{{ card.sub }}</span>
           </div>
         </article>
+      </section>
+
+      <section class="surface wants-panel">
+        <div class="card-head wants-head">
+          <div>
+            <h3 class="card-title wants-title">
+              <el-icon><Sell /></el-icon>
+              求购需求概览
+            </h3>
+            <p class="card-sub">求购需求独立统计，不与商品发布、订单成交等数据混合计算</p>
+          </div>
+          <el-tag type="warning" effect="plain" round size="small">求购统计 · 独立口径</el-tag>
+        </div>
+        <template v-if="wantsStats">
+          <div class="wants-grid">
+            <article
+              v-for="entry in wantOverview"
+              :key="entry.key"
+              class="want-metric"
+              :class="`want-tone-${entry.tone}`"
+            >
+              <span class="want-metric-label">{{ entry.label }}</span>
+              <strong class="want-metric-value">
+                {{ entry.value }}<small>{{ entry.unit }}</small>
+              </strong>
+              <span class="want-metric-sub">{{ entry.sub }}</span>
+            </article>
+          </div>
+          <div class="wants-progress">
+            <div class="progress-label">
+              <span>求购满足率</span>
+              <strong>{{ formatPercent(wantsStats.completionRate) }}</strong>
+            </div>
+            <el-progress
+              :percentage="wantsCompletionPercent"
+              :show-text="false"
+              :stroke-width="8"
+              color="#d97706"
+            />
+            <p class="muted small progress-note">
+              求购发布 {{ formatNumber(wantsStats.published) }} 条 · 已满足
+              {{ formatNumber(wantsStats.fulfilled) }} 条 · 收到卖家报价
+              {{ formatNumber(wantsStats.proposals) }} 份
+            </p>
+          </div>
+        </template>
+        <EmptyState v-else description="所选区间暂无求购统计数据" :image-size="80" />
       </section>
 
       <section class="chart-grid">
@@ -209,6 +256,7 @@ import { actionTypeLabels, labelOf, reportStatusLabels } from '@/utils/dict'
 import EmptyState from '@/components/EmptyState.vue'
 
 type MetricTone = 'green' | 'blue' | 'amber' | 'gold' | 'red' | 'violet'
+type WantTone = 'amber' | 'green' | 'blue' | 'gold' | 'red' | 'violet'
 
 interface MetricCard {
   key: string
@@ -224,6 +272,15 @@ interface CategoryRow {
   name: string
   count: number
   percent: number
+}
+
+interface WantMetric {
+  key: string
+  label: string
+  value: string
+  unit: string
+  sub: string
+  tone: WantTone
 }
 
 interface ShortcutItem {
@@ -446,6 +503,68 @@ const orderOverview = computed(() => {
 })
 
 const completionPercent = computed(() => clampPercent(ratePercent(stats.value?.orders.completionRate)))
+
+/** 求购统计为独立区块，与商品指标分开取值与展示 */
+const wantsStats = computed(() => stats.value?.wants ?? null)
+
+const wantsCompletionPercent = computed(() =>
+  clampPercent(ratePercent(wantsStats.value?.completionRate))
+)
+
+const wantOverview = computed<WantMetric[]>(() => {
+  const wants = wantsStats.value
+  if (!wants) return []
+  return [
+    {
+      key: 'published',
+      label: '求购发布',
+      value: formatNumber(wants.published),
+      unit: '条',
+      sub: '已发布的求购需求',
+      tone: 'amber'
+    },
+    {
+      key: 'open',
+      label: '求购中',
+      value: formatNumber(wants.open),
+      unit: '条',
+      sub: '等待卖家提出订单',
+      tone: 'green'
+    },
+    {
+      key: 'inProgress',
+      label: '交易中',
+      value: formatNumber(wants.inProgress),
+      unit: '条',
+      sub: '已有进行中的订单',
+      tone: 'blue'
+    },
+    {
+      key: 'fulfilled',
+      label: '已满足',
+      value: formatNumber(wants.fulfilled),
+      unit: '条',
+      sub: '已完成成交的求购',
+      tone: 'gold'
+    },
+    {
+      key: 'pendingAudit',
+      label: '待审核',
+      value: formatNumber(wants.pendingAudit),
+      unit: '条',
+      sub: '待平台审核的求购',
+      tone: 'red'
+    },
+    {
+      key: 'proposals',
+      label: '收到报价',
+      value: formatNumber(wants.proposals),
+      unit: '份',
+      sub: '卖家向求购提出的订单',
+      tone: 'violet'
+    }
+  ]
+})
 
 function ensureTrendChart(): echarts.ECharts | null {
   if (!trendChartRef.value) return null
@@ -768,6 +887,121 @@ onBeforeUnmount(() => {
   color: var(--ink-300);
 }
 
+.wants-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-color: #f0e2c8;
+  background:
+    radial-gradient(circle at 96% 0%, rgba(245, 158, 11, 0.08), transparent 30%),
+    #fff;
+}
+
+.wants-head {
+  align-items: center;
+  margin-bottom: 0;
+}
+
+.wants-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wants-title .el-icon {
+  color: #d97706;
+  font-size: 17px;
+}
+
+.wants-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.want-metric {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 13px 12px 15px;
+  border-radius: 10px;
+  border: 1px solid #f3ead9;
+  background: #fffdf9;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.want-metric::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--want-tone);
+}
+
+.want-tone-amber {
+  --want-tone: #d97706;
+}
+
+.want-tone-green {
+  --want-tone: #2f8259;
+}
+
+.want-tone-blue {
+  --want-tone: #3b82f6;
+}
+
+.want-tone-gold {
+  --want-tone: #ca8a04;
+}
+
+.want-tone-red {
+  --want-tone: #dc2626;
+}
+
+.want-tone-violet {
+  --want-tone: #7c3aed;
+}
+
+.want-metric-label {
+  font-size: 12px;
+  color: var(--ink-500);
+}
+
+.want-metric-value {
+  font-family: 'DIN Alternate', 'Helvetica Neue', Arial, sans-serif;
+  font-size: 22px;
+  line-height: 1.25;
+  color: var(--ink-900);
+}
+
+.want-metric-value small {
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-500);
+}
+
+.want-metric-sub {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ink-300);
+}
+
+.wants-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 2px;
+}
+
+.wants-progress .progress-label strong {
+  color: #b45309;
+}
+
 .chart-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr);
@@ -977,6 +1211,10 @@ onBeforeUnmount(() => {
   .bottom-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .wants-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 768px) {
@@ -1014,6 +1252,16 @@ onBeforeUnmount(() => {
 
   .orders-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wants-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .wants-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
   }
 
   .chart-card {

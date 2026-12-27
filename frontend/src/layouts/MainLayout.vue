@@ -12,6 +12,7 @@
 
         <nav class="nav">
           <router-link to="/" class="nav-link" :class="{ active: route.name === 'market' }">市场</router-link>
+          <router-link to="/wants" class="nav-link" :class="{ active: isWantsSection }">求购</router-link>
           <router-link to="/messages" class="nav-link" :class="{ active: route.name === 'messages' }">消息</router-link>
           <router-link to="/me/orders" class="nav-link" :class="{ active: String(route.name).includes('order') }">订单</router-link>
         </nav>
@@ -19,7 +20,7 @@
         <div class="header-search">
           <el-input
             v-model="keyword"
-            placeholder="搜索教材、数码、生活用品…"
+            :placeholder="searchPlaceholder"
             clearable
             @keyup.enter="doSearch"
           >
@@ -32,7 +33,7 @@
         <div class="header-actions">
           <el-button type="primary" round class="publish-btn" @click="goPublish">
             <el-icon><Plus /></el-icon>
-            <span>发布闲置</span>
+            <span>{{ publishLabel }}</span>
           </el-button>
 
           <el-tooltip content="通知中心" placement="bottom">
@@ -53,6 +54,8 @@
               <el-dropdown-menu>
                 <el-dropdown-item command="profile" :icon="User">个人中心</el-dropdown-item>
                 <el-dropdown-item command="items" :icon="Goods">我的商品</el-dropdown-item>
+                <el-dropdown-item command="wants" :icon="Sell">我的求购</el-dropdown-item>
+                <el-dropdown-item command="publishWant" :icon="DocumentAdd">发布求购</el-dropdown-item>
                 <el-dropdown-item command="favorites" :icon="Star">我的收藏</el-dropdown-item>
                 <el-dropdown-item command="orders" :icon="List">我的订单</el-dropdown-item>
                 <el-dropdown-item command="notifications" :icon="Bell">通知中心</el-dropdown-item>
@@ -103,9 +106,19 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bell, Goods, List, Setting, Star, SwitchButton, User } from '@element-plus/icons-vue'
+import {
+  Bell,
+  DocumentAdd,
+  Goods,
+  List,
+  Sell,
+  Setting,
+  Star,
+  SwitchButton,
+  User
+} from '@element-plus/icons-vue'
 import { notificationApi } from '@/api/social'
 import { useUserStore } from '@/stores/user'
 import { formatDateTime } from '@/utils/format'
@@ -119,6 +132,18 @@ const keyword = ref('')
 const unread = ref(0)
 let timer: number | undefined
 
+const isWantsSection = computed(
+  () =>
+    route.path === '/wants' ||
+    route.path.startsWith('/wants/') ||
+    route.path === '/me/wants' ||
+    route.path.startsWith('/me/wants/')
+)
+const searchPlaceholder = computed(() =>
+  isWantsSection.value ? '搜索求购标题、分类或关键词…' : '搜索教材、数码、生活用品…'
+)
+const publishLabel = computed(() => (isWantsSection.value ? '发布求购' : '发布闲置'))
+
 async function loadUnread() {
   if (!store.isLoggedIn) return
   try {
@@ -130,11 +155,14 @@ async function loadUnread() {
 }
 
 function doSearch() {
-  router.push({ path: '/', query: keyword.value ? { keyword: keyword.value } : {} })
+  router.push({
+    path: isWantsSection.value ? '/wants' : '/',
+    query: keyword.value ? { keyword: keyword.value } : {}
+  })
 }
 
 function goPublish() {
-  router.push('/publish')
+  router.push(isWantsSection.value ? '/wants/publish' : '/publish')
 }
 
 function goNotifications() {
@@ -148,6 +176,12 @@ function handleCommand(command: string) {
       break
     case 'items':
       router.push('/me/items')
+      break
+    case 'wants':
+      router.push('/me/wants')
+      break
+    case 'publishWant':
+      router.push('/wants/publish')
       break
     case 'favorites':
       router.push('/me/favorites')

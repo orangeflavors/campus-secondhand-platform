@@ -21,7 +21,7 @@
         </div>
 
         <div v-else-if="!conversations.length" class="conversation-empty">
-          <EmptyState description="还没有会话，去逛逛商品吧" action-text="去逛市场" :image-size="90" @action="router.push('/')" />
+          <EmptyState description="还没有会话，去逛逛市场或求购广场吧" action-text="去逛市场" :image-size="90" @action="router.push('/')" />
         </div>
 
         <div v-else class="conversation-list">
@@ -34,12 +34,17 @@
             @click="selectConversation(conversation.id)"
           >
             <el-image
-              :src="conversation.itemCoverUrl || '/images/placeholder.svg'"
+              :src="conversation.targetCoverUrl || '/images/placeholder.svg'"
               fit="cover"
               class="conversation-thumb"
             >
               <template #error>
-                <div class="thumb-fallback"><el-icon><Picture /></el-icon></div>
+                <div class="thumb-fallback">
+                  <el-icon>
+                    <Sell v-if="conversation.targetType === 'DEMAND'" />
+                    <Picture v-else />
+                  </el-icon>
+                </div>
               </template>
             </el-image>
 
@@ -48,8 +53,20 @@
                 <span class="conversation-name">{{ conversation.otherNickname }}</span>
                 <span class="conversation-time">{{ conversationTime(conversation) }}</span>
               </div>
-              <div class="conversation-item-title">{{ conversation.itemTitle }}</div>
-              <div class="conversation-last">{{ conversation.lastMessage || '开始和对方聊聊这件商品吧' }}</div>
+              <div class="conversation-item-title">
+                <span class="target-kind" :class="conversation.targetType === 'DEMAND' ? 'is-want' : 'is-item'">
+                  {{ targetTypeLabel(conversation) }}
+                </span>
+                <span class="target-name">{{ conversation.targetTitle }}</span>
+              </div>
+              <div class="conversation-last">
+                {{
+                  conversation.lastMessage ||
+                  (conversation.targetType === 'DEMAND'
+                    ? '开始和对方聊聊这个求购吧'
+                    : '开始和对方聊聊这件商品吧')
+                }}
+              </div>
             </div>
           </button>
         </div>
@@ -72,13 +89,15 @@
                 <StatusTag kind="auth" :value="activeConversation.otherAuthStatus" />
               </div>
               <div class="chat-item-line">
-                正在咨询：
-                <router-link :to="`/items/${activeConversation.itemId}`">{{ activeConversation.itemTitle }}</router-link>
-                <span class="price-text">{{ formatPrice(activeConversation.itemPrice) }}</span>
+                {{ activeConversation.targetType === 'DEMAND' ? '正在咨询求购：' : '正在咨询：' }}
+                <router-link :to="targetPath(activeConversation)">{{ activeConversation.targetTitle }}</router-link>
+                <span v-if="showTargetPrice(activeConversation)" class="price-text">
+                  {{ formatPrice(activeConversation.targetPrice) }}
+                </span>
               </div>
             </div>
-            <el-button text class="view-item-button" @click="viewItem(activeConversation.itemId)">
-              查看商品
+            <el-button text class="view-item-button" @click="viewTarget(activeConversation)">
+              {{ activeConversation.targetType === 'DEMAND' ? '查看求购' : '查看商品' }}
               <el-icon><ArrowRight /></el-icon>
             </el-button>
           </header>
@@ -125,7 +144,7 @@
               resize="none"
               maxlength="1000"
               show-word-limit
-              placeholder="输入消息，和对方确认商品细节与交付时间…"
+              placeholder="输入消息，和对方确认交易细节与交付时间…"
               @keydown="handleComposerKeydown"
             />
             <div class="composer-actions">
@@ -304,8 +323,22 @@ function backToList(): void {
   clearConversationQuery()
 }
 
-function viewItem(itemId: number): void {
-  void router.push(`/items/${itemId}`)
+function targetPath(conversation: ConversationVO): string {
+  return conversation.targetType === 'DEMAND'
+    ? `/wants/${conversation.targetId}`
+    : `/items/${conversation.targetId}`
+}
+
+function targetTypeLabel(conversation: ConversationVO): string {
+  return conversation.targetType === 'DEMAND' ? '求购' : '商品'
+}
+
+function showTargetPrice(conversation: ConversationVO): boolean {
+  return typeof conversation.targetPrice === 'number'
+}
+
+function viewTarget(conversation: ConversationVO): void {
+  void router.push(targetPath(conversation))
 }
 
 function updateConversationPreview(conversationId: number, latest: MessageVO): void {
@@ -563,12 +596,37 @@ onUnmounted(() => {
 }
 
 .conversation-item-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-top: 4px;
+  font-size: 11px;
+  color: var(--brand-600);
+}
+
+.target-kind {
+  flex-shrink: 0;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.target-kind.is-want {
+  background: #fdf1dc;
+  color: #a16207;
+}
+
+.target-kind.is-item {
+  background: var(--brand-100);
+  color: var(--brand-700);
+}
+
+.target-name {
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 11px;
-  color: var(--brand-600);
 }
 
 .conversation-last {

@@ -17,6 +17,10 @@ public interface ConversationMapper {
 
     Conversation findByItemAndBuyer(@Param("itemId") Long itemId, @Param("buyerId") Long buyerId);
 
+    Conversation findByDemandAndSeller(@Param("demandId") Long demandId, @Param("sellerId") Long sellerId);
+
+    long countByDemand(Long demandId);
+
     List<ConversationVO> listByUser(Long userId);
 
     ConversationVO findVOById(@Param("id") Long id, @Param("userId") Long userId);

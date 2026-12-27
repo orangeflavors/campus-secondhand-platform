@@ -37,9 +37,10 @@ public class OrderController {
 
     @GetMapping
     public ApiResponse<List<OrderVO>> list(@RequestParam(required = false) String role,
-                                           @RequestParam(required = false) String status) {
+                                           @RequestParam(required = false) String status,
+                                           @RequestParam(required = false) String source) {
         SecurityUtils.requireVerified();
-        return ApiResponse.ok(orderService.list(SecurityUtils.currentId(), role, status));
+        return ApiResponse.ok(orderService.list(SecurityUtils.currentId(), role, status, source));
     }
 
     @GetMapping("/{id}")

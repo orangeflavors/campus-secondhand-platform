@@ -165,7 +165,18 @@ function handlePageChange(value: number): void {
 }
 
 function targetText(log: AuditLogVO): string {
-  const type = log.targetType || '—'
+  const typeLabels: Record<string, string> = {
+    ITEM: '商品',
+    WANT: '求购',
+    DEMAND: '求购',
+    ORDER: '订单',
+    REPORT: '举报',
+    USER: '用户',
+    MESSAGE: '消息',
+    CONVERSATION: '会话'
+  }
+  const rawType = log.targetType || '—'
+  const type = typeLabels[rawType] || rawType
   return log.targetId !== null && log.targetId !== undefined ? `${type} #${log.targetId}` : type
 }
 

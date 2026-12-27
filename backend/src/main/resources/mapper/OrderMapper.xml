@@ -4,14 +4,19 @@
 <mapper namespace="com.campus.trade.mapper.OrderMapper">
 
     <sql id="orderColumns">
-        id, order_no, item_id, buyer_id, seller_id, status, request_remark, cancel_type,
+        id, order_no, source_type, item_id, demand_id, buyer_id, seller_id, status, source_title,
+        request_remark, offer_price, offer_condition, offer_description, cancel_type,
         cancel_reason, cancelled_by, accepted_at, buyer_confirmed_at, seller_confirmed_at,
         completed_at, closed_at, expire_at, dispute_reason, disputed_by, created_at, updated_at, version
     </sql>
 
     <insert id="insert" useGeneratedKeys="true" keyProperty="id">
-        INSERT INTO trade_order (order_no, item_id, buyer_id, seller_id, status, request_remark, expire_at)
-        VALUES (#{orderNo}, #{itemId}, #{buyerId}, #{sellerId}, #{status}, #{requestRemark}, #{expireAt})
+        INSERT INTO trade_order (order_no, source_type, item_id, demand_id, buyer_id, seller_id, status,
+                                 source_title, request_remark, offer_price, offer_condition,
+                                 offer_description, expire_at)
+        VALUES (#{orderNo}, #{sourceType}, #{itemId}, #{demandId}, #{buyerId}, #{sellerId}, #{status},
+                #{sourceTitle}, #{requestRemark}, #{offerPrice}, #{offerCondition},
+                #{offerDescription}, #{expireAt})
     </insert>
 
     <select id="findById" resultType="com.campus.trade.entity.TradeOrder">
@@ -56,6 +61,41 @@
         SELECT COUNT(*) FROM trade_order WHERE item_id = #{itemId}
     </select>
 
+    <select id="findActiveByDemand" resultType="com.campus.trade.entity.TradeOrder">
+        SELECT <include refid="orderColumns"/> FROM trade_order
+        WHERE demand_id = #{demandId}
+          AND status IN ('DELIVERING', 'BUYER_CONFIRMED', 'SELLER_CONFIRMED', 'DISPUTE')
+        LIMIT 1
+    </select>
+
+    <select id="findPendingByDemandAndSeller" resultType="com.campus.trade.entity.TradeOrder">
+        SELECT <include refid="orderColumns"/> FROM trade_order
+        WHERE demand_id = #{demandId} AND seller_id = #{sellerId} AND status = 'PENDING_BUYER'
+        LIMIT 1
+    </select>
+
+    <select id="findOtherPendingByDemandForUpdate" resultType="com.campus.trade.entity.TradeOrder">
+        SELECT <include refid="orderColumns"/> FROM trade_order
+        WHERE demand_id = #{demandId} AND status = 'PENDING_BUYER' AND id &lt;&gt; #{excludeId}
+        ORDER BY id
+        FOR UPDATE
+    </select>
+
+    <select id="findPendingByDemandForUpdate" resultType="com.campus.trade.entity.TradeOrder">
+        SELECT <include refid="orderColumns"/> FROM trade_order
+        WHERE demand_id = #{demandId} AND status = 'PENDING_BUYER'
+        ORDER BY id
+        FOR UPDATE
+    </select>
+
+    <select id="countPendingByDemand" resultType="long">
+        SELECT COUNT(*) FROM trade_order WHERE demand_id = #{demandId} AND status = 'PENDING_BUYER'
+    </select>
+
+    <select id="countByDemand" resultType="long">
+        SELECT COUNT(*) FROM trade_order WHERE demand_id = #{demandId}
+    </select>
+
     <select id="listByUser" resultType="com.campus.trade.entity.TradeOrder">
         SELECT <include refid="orderColumns"/> FROM trade_order
         <where>
@@ -66,6 +106,9 @@
             </choose>
             <if test="status != null and status != ''">
                 AND status = #{status}
+            </if>
+            <if test="source != null and source != ''">
+                AND source_type = #{source}
             </if>
         </where>
         ORDER BY updated_at DESC, id DESC
@@ -105,28 +148,43 @@
 
     <select id="findExpiredPending" resultType="com.campus.trade.entity.TradeOrder">
         SELECT <include refid="orderColumns"/> FROM trade_order
-        WHERE status = 'PENDING_SELLER' AND expire_at IS NOT NULL AND expire_at &lt; #{now}
+        WHERE status IN ('PENDING_SELLER', 'PENDING_BUYER') AND expire_at IS NOT NULL AND expire_at &lt; #{now}
         ORDER BY id
         LIMIT #{limit}
     </select>
 
     <select id="countCreatedBetween" resultType="long">
-        SELECT COUNT(*) FROM trade_order WHERE created_at &gt;= #{from} AND created_at &lt; #{to}
+        SELECT COUNT(*) FROM trade_order
+        WHERE source_type = 'ITEM' AND created_at &gt;= #{from} AND created_at &lt; #{to}
     </select>
 
     <select id="countCompletedBetween" resultType="long">
         SELECT COUNT(*) FROM trade_order
-        WHERE status = 'COMPLETED' AND completed_at &gt;= #{from} AND completed_at &lt; #{to}
+        WHERE source_type = 'ITEM' AND status = 'COMPLETED'
+          AND completed_at &gt;= #{from} AND completed_at &lt; #{to}
     </select>
 
     <select id="countCancelledBetween" resultType="long">
         SELECT COUNT(*) FROM trade_order
-        WHERE status IN ('CANCELLED', 'MANAGEMENT_CLOSED') AND updated_at &gt;= #{from} AND updated_at &lt; #{to}
+        WHERE source_type = 'ITEM' AND status IN ('CANCELLED', 'MANAGEMENT_CLOSED')
+          AND updated_at &gt;= #{from} AND updated_at &lt; #{to}
     </select>
 
     <select id="countActive" resultType="long">
         SELECT COUNT(*) FROM trade_order
-        WHERE status IN ('DELIVERING', 'BUYER_CONFIRMED', 'SELLER_CONFIRMED', 'DISPUTE')
+        WHERE source_type = 'ITEM'
+          AND status IN ('DELIVERING', 'BUYER_CONFIRMED', 'SELLER_CONFIRMED', 'DISPUTE')
+    </select>
+
+    <select id="countDemandCreatedBetween" resultType="long">
+        SELECT COUNT(*) FROM trade_order
+        WHERE source_type = 'DEMAND' AND created_at &gt;= #{from} AND created_at &lt; #{to}
+    </select>
+
+    <select id="countDemandCompletedBetween" resultType="long">
+        SELECT COUNT(*) FROM trade_order
+        WHERE source_type = 'DEMAND' AND status = 'COMPLETED'
+          AND completed_at &gt;= #{from} AND completed_at &lt; #{to}
     </select>
 
     <select id="countCompletedBySeller" resultType="long">
@@ -136,14 +194,15 @@
     <select id="trendCreated" resultType="java.util.Map">
         SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS d, COUNT(*) AS c
         FROM trade_order
-        WHERE created_at &gt;= #{from} AND created_at &lt; #{to}
+        WHERE source_type = 'ITEM' AND created_at &gt;= #{from} AND created_at &lt; #{to}
         GROUP BY DATE_FORMAT(created_at, '%Y-%m-%d')
     </select>
 
     <select id="trendCompleted" resultType="java.util.Map">
         SELECT DATE_FORMAT(completed_at, '%Y-%m-%d') AS d, COUNT(*) AS c
         FROM trade_order
-        WHERE status = 'COMPLETED' AND completed_at &gt;= #{from} AND completed_at &lt; #{to}
+        WHERE source_type = 'ITEM' AND status = 'COMPLETED'
+          AND completed_at &gt;= #{from} AND completed_at &lt; #{to}
         GROUP BY DATE_FORMAT(completed_at, '%Y-%m-%d')
     </select>
 

@@ -18,6 +18,10 @@
           <el-icon><Checked /></el-icon>
           <span>商品审核</span>
         </el-menu-item>
+        <el-menu-item index="/admin/wants">
+          <el-icon><Sell /></el-icon>
+          <span>求购审核</span>
+        </el-menu-item>
         <el-menu-item index="/admin/reports">
           <el-icon><Flag /></el-icon>
           <span>举报处理</span>

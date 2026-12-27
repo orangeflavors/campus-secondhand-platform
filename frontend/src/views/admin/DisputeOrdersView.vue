@@ -29,14 +29,14 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="商品" min-width="250">
+        <el-table-column label="商品 / 求购" min-width="270">
           <template #default="{ row }">
             <div class="item-cell">
               <el-image
-                :src="row.item.coverUrl || undefined"
+                :src="orderTargetCover(row)"
                 fit="cover"
                 class="cover-thumb"
-                :preview-src-list="row.item.coverUrl ? [row.item.coverUrl] : []"
+                :preview-src-list="[orderTargetCover(row)]"
                 preview-teleported
               >
                 <template #error>
@@ -46,8 +46,23 @@
                 </template>
               </el-image>
               <div class="item-info">
-                <span class="item-title" :title="row.item.title">{{ row.item.title }}</span>
-                <span class="price-text">{{ formatPrice(row.item.price) }}</span>
+                <div class="item-title-line">
+                  <el-tag
+                    size="small"
+                    :type="isDemandOrder(row) ? 'warning' : 'info'"
+                    effect="plain"
+                    round
+                    class="source-tag"
+                  >
+                    {{ orderSourceLabel(row) }}
+                  </el-tag>
+                  <span class="item-title" :title="orderTargetTitle(row)">{{ orderTargetTitle(row) }}</span>
+                </div>
+                <span class="price-text">{{ formatOrderAmount(row) }}</span>
+                <span v-if="isDemandOrder(row)" class="muted small offer-summary">
+                  求购预算 {{ formatPrice(row.demand?.budgetMax) }} · 报价成色
+                  {{ orderOfferConditionText(row) || '—' }}
+                </span>
               </div>
             </div>
           </template>
@@ -124,7 +139,7 @@
     >
       <div v-if="resolveTarget" class="order-brief">
         <el-image
-          :src="resolveTarget.item.coverUrl || undefined"
+          :src="orderTargetCover(resolveTarget)"
           fit="cover"
           class="brief-cover"
         >
@@ -135,10 +150,23 @@
           </template>
         </el-image>
         <div class="brief-main">
-          <strong>{{ resolveTarget.item.title }}</strong>
+          <div class="brief-title-line">
+            <el-tag
+              size="small"
+              :type="isDemandOrder(resolveTarget) ? 'warning' : 'info'"
+              effect="plain"
+              round
+            >
+              {{ orderSourceLabel(resolveTarget) }}
+            </el-tag>
+            <strong>{{ orderTargetTitle(resolveTarget) }}</strong>
+          </div>
           <span class="muted small">订单号 {{ resolveTarget.orderNo }}</span>
           <span class="muted small">
             买家 {{ resolveTarget.buyer.nickname }} · 卖家 {{ resolveTarget.seller.nickname }}
+            <template v-if="isDemandOrder(resolveTarget)">
+              · 报价 {{ formatOrderAmount(resolveTarget) }}
+            </template>
           </span>
         </div>
       </div>
@@ -165,7 +193,7 @@
             </el-radio>
             <el-radio value="CLOSE" border>
               <span class="option-title">管理关闭</span>
-              <span class="option-desc">终止本次交易，按平台规则处理商品与订单状态</span>
+              <span class="option-desc">终止本次交易，按平台规则处理商品/求购与订单状态</span>
             </el-radio>
           </el-radio-group>
         </el-form-item>
@@ -198,6 +226,14 @@ import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import { adminOrderApi } from '@/api/admin'
 import type { OrderVO } from '@/types'
 import { formatDateTime, formatPrice, truncate } from '@/utils/format'
+import {
+  formatOrderAmount,
+  isDemandOrder,
+  orderOfferConditionText,
+  orderSourceLabel,
+  orderTargetCover,
+  orderTargetTitle
+} from '@/utils/order'
 import AppPagination from '@/components/AppPagination.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import StatusTag from '@/components/StatusTag.vue'
@@ -401,6 +437,22 @@ onMounted(() => {
   white-space: nowrap;
 }
 
+.item-title-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.source-tag {
+  flex-shrink: 0;
+}
+
+.offer-summary {
+  line-height: 1.5;
+  color: #a16207 !important;
+}
+
 .price-text {
   color: #d9480f;
   font-weight: 600;
@@ -463,6 +515,13 @@ onMounted(() => {
 .brief-main strong {
   font-size: 13px;
   color: var(--ink-900);
+}
+
+.brief-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .dialog-tip {
