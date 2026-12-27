@@ -124,6 +124,14 @@
               </div>
             </div>
 
+            <div v-if="reportTargetUser" class="party-report-entry">
+              <span class="muted small">对方存在违规行为？</span>
+              <el-button text type="danger" size="small" @click="reportUserVisible = true">
+                <el-icon><Flag /></el-icon>
+                举报对方
+              </el-button>
+            </div>
+
             <div v-if="order.requestRemark" class="request-remark">
               <span class="muted small">买家请求备注</span>
               <p>{{ order.requestRemark }}</p>
@@ -471,6 +479,8 @@
         <el-button type="primary" :loading="handoverSubmitting" @click="submitHandover">保存约定</el-button>
       </template>
     </el-dialog>
+
+    <ReportUserDialog v-model="reportUserVisible" :user="reportTargetUser" />
   </div>
 </template>
 
@@ -487,6 +497,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import StarRating from '@/components/StarRating.vue'
 import RiskNotice from '@/components/RiskNotice.vue'
+import ReportUserDialog from '@/components/ReportUserDialog.vue'
 
 type ReasonAction = 'reject' | 'cancel' | 'dispute'
 type AlertType = 'info' | 'warning' | 'error'
@@ -509,6 +520,12 @@ const router = useRouter()
 const order = ref<OrderVO | null>(null)
 const loading = ref(true)
 const loadError = ref(false)
+const reportUserVisible = ref(false)
+const reportTargetUser = computed(() => {
+  const current = order.value
+  if (!current) return null
+  return current.myRole === 'BUYER' ? current.seller : current.buyer
+})
 
 const clock = ref(0)
 let clockTimer: number | undefined
@@ -1125,6 +1142,14 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.party-report-entry {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-top: 8px;
 }
 
 .party-card {

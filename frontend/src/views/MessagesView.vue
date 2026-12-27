@@ -81,6 +81,10 @@
               查看商品
               <el-icon><ArrowRight /></el-icon>
             </el-button>
+            <el-button text type="danger" class="report-user-button" @click="openReportUser">
+              <el-icon><Flag /></el-icon>
+              举报用户
+            </el-button>
           </header>
 
           <div ref="messageListRef" class="message-list">
@@ -149,6 +153,7 @@
         </div>
       </section>
     </div>
+    <ReportUserDialog v-model="reportUserVisible" :user="reportUserTarget" />
   </PageContainer>
 </template>
 
@@ -162,6 +167,7 @@ import PageContainer from '@/components/PageContainer.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import StatusTag from '@/components/StatusTag.vue'
+import ReportUserDialog from '@/components/ReportUserDialog.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -182,6 +188,17 @@ const messageListRef = ref<HTMLElement | null>(null)
 const activeConversation = computed(
   () => conversations.value.find((conversation) => conversation.id === selectedId.value) ?? null
 )
+
+const reportUserVisible = ref(false)
+const reportUserTarget = ref<{ id: number; nickname: string } | null>(null)
+
+function openReportUser(): void {
+  const conversation = activeConversation.value
+  if (!conversation) return
+  // 打开弹窗时固定被举报对象，避免切换会话后误提交到另一位用户。
+  reportUserTarget.value = { id: conversation.otherUserId, nickname: conversation.otherNickname }
+  reportUserVisible.value = true
+}
 
 let messageSeq = 0
 let pollTimer: number | undefined
@@ -643,6 +660,10 @@ onUnmounted(() => {
 .view-item-button {
   flex-shrink: 0;
   color: var(--brand-600);
+}
+
+.report-user-button {
+  flex-shrink: 0;
 }
 
 .message-list {

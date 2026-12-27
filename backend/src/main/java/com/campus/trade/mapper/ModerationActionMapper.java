@@ -24,9 +24,13 @@ public interface ModerationActionMapper {
                      @Param("reversedAt") LocalDateTime reversedAt,
                      @Param("reversalReason") String reversalReason);
 
-    long countOtherActiveRestrictions(@Param("userId") Long userId,
-                                      @Param("excludeId") Long excludeId,
-                                      @Param("now") LocalDateTime now);
+    List<ModerationAction> listActiveRestrictions(@Param("userId") Long userId,
+                                                  @Param("now") LocalDateTime now);
+
+    int reverseActiveRestrictions(@Param("userId") Long userId,
+                                  @Param("reversedBy") Long reversedBy,
+                                  @Param("reversedAt") LocalDateTime reversedAt,
+                                  @Param("reversalReason") String reversalReason);
 
     long countBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
 
