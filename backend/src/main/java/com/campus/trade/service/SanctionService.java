@@ -8,6 +8,7 @@ import com.campus.trade.entity.User;
 import com.campus.trade.mapper.ModerationActionMapper;
 import com.campus.trade.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 /**
  * 账户处置：警告、限权、封禁与解封（FR-029 / BR-13）。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SanctionService {
@@ -44,6 +46,7 @@ public class SanctionService {
 
         String before = user.getAccountStatus();
         LocalDateTime now = LocalDateTime.now();
+        Long operatorId = com.campus.trade.security.SecurityUtils.currentId();
         LocalDateTime effectiveTo = null;
         String newStatus = before;
         String statusReason = user.getStatusReason();
@@ -72,6 +75,14 @@ public class SanctionService {
             default -> throw BizException.badRequest("账户处置动作不合法");
         }
 
+        if (TradeConst.ACTION_UNBAN.equals(actionType)) {
+            // 解封是账户状态动作，不能只把 account_status 改回 NORMAL：
+            // 同时结束当时仍生效的 LIMIT/BAN，否则后续申诉撤销重算账户状态时会把旧记录继续算进去。
+            int reversed = moderationActionMapper.reverseActiveRestrictions(userId, operatorId, now,
+                    TextUtils.trimTo("管理员解封：" + reason.trim(), 500));
+            log.info("管理员解封 userId={}，同时结清 {} 条生效限制", userId, reversed);
+        }
+
         if (!TradeConst.ACTION_WARN.equals(actionType)) {
             userMapper.updateAccountStatus(userId, newStatus, effectiveTo, statusReason);
         }
@@ -80,7 +91,7 @@ public class SanctionService {
         action.setTargetType("USER");
         action.setTargetId(userId);
         action.setActionType(actionType);
-        action.setOperatorId(com.campus.trade.security.SecurityUtils.currentId());
+        action.setOperatorId(operatorId);
         action.setReason(reason.trim());
         action.setRuleBasis(ruleBasis);
         action.setDurationDays(durationDays);

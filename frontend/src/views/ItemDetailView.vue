@@ -233,6 +233,10 @@
                 <el-icon><Flag /></el-icon>
                 举报商品
               </el-button>
+              <el-button text type="danger" @click="sellerReportVisible = true">
+                <el-icon><Flag /></el-icon>
+                举报卖家
+              </el-button>
             </div>
           </div>
         </div>
@@ -379,6 +383,8 @@
         <el-button type="danger" :loading="reportSubmitting" @click="submitReport">提交举报</el-button>
       </template>
     </el-dialog>
+
+    <ReportUserDialog v-model="sellerReportVisible" :user="sellerReportTarget" />
   </div>
 </template>
 
@@ -402,6 +408,7 @@ import StatusTag from '@/components/StatusTag.vue'
 import UserAvatar from '@/components/UserAvatar.vue'
 import StarRating from '@/components/StarRating.vue'
 import RiskNotice from '@/components/RiskNotice.vue'
+import ReportUserDialog from '@/components/ReportUserDialog.vue'
 
 interface ReportForm {
   category: string
@@ -432,6 +439,11 @@ const orderSubmitting = ref(false)
 const reportVisible = ref(false)
 const reportSubmitting = ref(false)
 const reportForm = reactive<ReportForm>({ category: '', description: '' })
+const sellerReportVisible = ref(false)
+const sellerReportTarget = computed(() => {
+  const seller = item.value?.seller
+  return seller ? { id: seller.id, nickname: seller.nickname } : null
+})
 
 let detailSeq = 0
 let reviewSeq = 0

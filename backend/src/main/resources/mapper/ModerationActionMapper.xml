@@ -44,17 +44,30 @@
         WHERE id = #{id} AND reversed_at IS NULL
     </update>
 
-    <!-- 只统计仍在生效、且未被申诉复核撤销的其他限制；用于避免撤销一项处置时误解除其他限制。 -->
-    <select id="countOtherActiveRestrictions" resultType="long">
-        SELECT COUNT(*)
+    <!-- 当前仍生效的限制处置；用于申诉撤销后按剩余限制重算账户状态。 -->
+    <select id="listActiveRestrictions" resultType="com.campus.trade.entity.ModerationAction">
+        SELECT <include refid="actionColumns"/>
         FROM moderation_action
         WHERE target_type = 'USER'
           AND target_id = #{userId}
-          AND id &lt;&gt; #{excludeId}
           AND action_type IN ('LIMIT', 'BAN')
           AND reversed_at IS NULL
           AND (effective_to IS NULL OR effective_to &gt; #{now})
+        ORDER BY id DESC
     </select>
+
+    <!-- 管理员解封时结清当时仍生效的限制，防止历史 LIMIT/BAN 继续被当作生效限制。 -->
+    <update id="reverseActiveRestrictions">
+        UPDATE moderation_action
+        SET reversed_at = #{reversedAt},
+            reversed_by = #{reversedBy},
+            reversal_reason = #{reversalReason}
+        WHERE target_type = 'USER'
+          AND target_id = #{userId}
+          AND action_type IN ('LIMIT', 'BAN')
+          AND reversed_at IS NULL
+          AND (effective_to IS NULL OR effective_to &gt; #{reversedAt})
+    </update>
 
     <select id="countBetween" resultType="long">
         SELECT COUNT(*) FROM moderation_action

@@ -33,7 +33,7 @@
 | 卖家接受 / 拒绝 | FR-018、FR-019 | 行锁 + 唯一索引保证「同商品最多 1 条活跃订单」，其余请求自动未中选 |
 | 线下交付与双确认 | FR-021 ～ FR-024 | 交付时间/区域/备注、变更留痕、双方分别确认、争议转人工 |
 | 交易评价 | FR-025 | 已完成订单、每方一次、7 天窗口、唯一约束 |
-| 举报 | FR-026、FR-027 | 商品/用户/消息，保存对象快照，举报人可查结果 |
+| 举报 | FR-026、FR-027 | 支持商品/用户/消息举报并保存对象快照，举报人可查结果；商品详情可举报商品/卖家，订单详情和会话头部可举报对方用户 |
 | 举报处理与账户处置 | FR-028、FR-029 | 领取、成立/不成立/待补充、警告/限权/封禁/解封；用户侧「我的申诉」查看处置并提交一次申诉，管理端复核维持/撤销 |
 | 运营统计 | FR-030 | 发布量、成交量、成交率、评价、举报、处置、分类分布与趋势 |
 | 审计日志 | FR-031 | 关键操作追加式记录操作者、时间、对象、理由与前后值 |
@@ -83,7 +83,7 @@ campus-secondhand-platform/
    ├─ start-backend.ps1          # 构建并启动后端
    ├─ start-frontend.ps1         # 安装依赖并启动前端
    ├─ smoke-test.mjs             # 52 项接口冒烟测试
-   └─ appeal-test.mjs            # 16 项用户侧申诉闭环接口测试
+   └─ appeal-test.mjs            # 22 项用户侧申诉闭环接口测试
 ```
 
 ---
@@ -114,10 +114,13 @@ mysql -u root -p --default-character-set=utf8mb4 < database/schema.sql
 mysql -u root -p --default-character-set=utf8mb4 < database/seed.sql
 ```
 
-> 已有数据库保留数据升级到本次申诉闭环版本时，先备份再执行一次性迁移脚本（新库直接执行上面的 `schema.sql` 即可，无需再执行迁移）：
+> 已有数据库保留数据升级时，先备份再执行尚未应用的一次性迁移脚本（新库直接执行上面的 `schema.sql` 即可，无需执行迁移）：
 >
 > ```powershell
+> # 申诉闭环字段（执行过可跳过）
 > mysql -u root -p --default-character-set=utf8mb4 campus_secondhand < .\database\migrations\20261224_appeal_closure.sql
+> # 管理员解封时结清历史遗留限制
+> mysql -u root -p --default-character-set=utf8mb4 campus_secondhand < .\database\migrations\20261224_unban_release_restrictions.sql
 > ```
 
 ### 3. 启动后端（端口 8080）
@@ -198,7 +201,7 @@ node .\scripts\concurrency-test.mjs
 node .\scripts\appeal-test.mjs
 ```
 
-覆盖 16 项断言：被处置方处置列表与字段脱敏、无关用户不可见、处置通知跳转、申诉一次性限制、复核参数校验、撤销限权并恢复账户状态、维持原结论、不误解除其他生效限权、商品违规下架撤销后转已下架并可重新提交审核、结果通知与举报人视图、分页。本机实测 16/16 通过。
+覆盖 22 项断言：被处置方处置列表与字段脱敏、无关用户不可见、处置通知跳转、申诉一次性限制、复核参数校验、撤销限权并恢复账户状态、维持原结论、不误解除其他生效限权、手动解封结清旧限制后新封禁仍可申诉撤销、剩余 BAN/LIMIT 的账户状态重算、商品违规下架撤销后转已下架并可重新提交审核、结果通知与举报人视图、分页。本机实测 22/22 通过。
 
 > 以上测试会写入业务数据，执行完成后建议重新导入 `database/seed.sql` 恢复演示数据。
 
